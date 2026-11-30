@@ -1484,6 +1484,7 @@ class _ReferencePayrollDashboard extends StatelessWidget {
                     children: [
                       _header(context),
                       const SizedBox(height: 12),
+                      if (view.reports != null) ...[view.reports!, const SizedBox(height: 12)],
                       _kpis(context, metrics),
                       const SizedBox(height: 12),
                       _topAnalytics(context, metrics),
@@ -2302,7 +2303,6 @@ class _ReferencePayrollDashboard extends StatelessWidget {
 
   Widget _detailsAndTools() =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (view.reports != null) view.reports!,
         ExpansionTile(title: const Text('Detailed payroll breakdown'), children: [view.breakdown]),
         const ListTile(title: Text('More management tools')),
         view.tools,
@@ -2641,19 +2641,19 @@ class IvoryAdminReportCard extends StatelessWidget {
             onTap: onTap,
             borderRadius: BorderRadius.circular(16),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(
-                    height: 48,
+                    height: 32,
                     child: logoBytes != null
                         ? Align(
                             alignment: Alignment.centerLeft,
                             child: Image.memory(
                               logoBytes!,
-                              width: 116,
-                              height: 44,
+                              width: 90,
+                              height: 30,
                               fit: BoxFit.contain,
                               alignment: Alignment.centerLeft,
                               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
@@ -2661,22 +2661,12 @@ class IvoryAdminReportCard extends StatelessWidget {
                           )
                         : Align(
                             alignment: Alignment.centerLeft,
-                            child: Icon(icon, color: adminGold, size: 32),
+                            child: Icon(icon, color: adminGold, size: 26),
                           ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 5),
                   Row(
                     children: [
-                  Container(
-                    width: 45,
-                    height: 45,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8F1E3),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(icon, color: adminGold, size: 27),
-                  ),
-                  const SizedBox(width: 15),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2689,7 +2679,7 @@ class IvoryAdminReportCard extends StatelessWidget {
                             color: adminInk,
                           ),
                         ),
-                        const SizedBox(height: 7),
+                        const SizedBox(height: 3),
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
@@ -2697,19 +2687,19 @@ class IvoryAdminReportCard extends StatelessWidget {
                             value,
                             maxLines: 1,
                             style: const TextStyle(
-                              fontSize: 21,
+                              fontSize: 18,
                               fontWeight: FontWeight.w800,
                               color: adminInk,
                             ),
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 3),
                         Text(
                           caption,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style:
-                              const TextStyle(fontSize: 13, color: adminMuted),
+                              const TextStyle(fontSize: 11, color: adminMuted),
                         ),
                       ],
                     ),
