@@ -5866,6 +5866,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true)),
                         DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: epfCategory,
                           decoration: const InputDecoration(
                             labelText: 'EPF Category',
@@ -5874,11 +5875,11 @@ class _AdminDashboardState extends State<AdminDashboard>
                           items: const [
                             DropdownMenuItem(
                               value: 'normal1',
-                              child: Text('Normal 1 (statutory schedule)'),
+                              child: Text('Normal 1 (statutory schedule)', maxLines: 1, overflow: TextOverflow.ellipsis),
                             ),
                             DropdownMenuItem(
                               value: 'normal',
-                              child: Text('Normal (2% employee + employer)'),
+                              child: Text('Normal (2% employee + employer)', maxLines: 1, overflow: TextOverflow.ellipsis),
                             ),
                           ],
                           onChanged: saving
@@ -5887,6 +5888,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                                   () => epfCategory = value ?? 'normal1'),
                         ),
                         DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: socsoCategory,
                           decoration: const InputDecoration(
                             labelText: 'SOCSO Category',
@@ -5895,11 +5897,11 @@ class _AdminDashboardState extends State<AdminDashboard>
                           items: const [
                             DropdownMenuItem(
                               value: 'type1',
-                              child: Text('Type 1 - Employer + Employee'),
+                              child: Text('Type 1 - Employer + Employee', maxLines: 1, overflow: TextOverflow.ellipsis),
                             ),
                             DropdownMenuItem(
                               value: 'type2',
-                              child: Text('Type 2 - Employer Only'),
+                              child: Text('Type 2 - Employer Only', maxLines: 1, overflow: TextOverflow.ellipsis),
                             ),
                           ],
                           onChanged: saving || !socsoEnabled
@@ -7658,6 +7660,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                       ),
                     ),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: epfCategory,
                       decoration: const InputDecoration(
                         labelText: 'EPF Category',
@@ -7666,11 +7669,11 @@ class _AdminDashboardState extends State<AdminDashboard>
                       items: const [
                         DropdownMenuItem(
                           value: 'normal1',
-                          child: Text('Normal 1 (statutory schedule)'),
+                          child: Text('Normal 1 (statutory schedule)', maxLines: 1, overflow: TextOverflow.ellipsis),
                         ),
                         DropdownMenuItem(
                           value: 'normal',
-                          child: Text('Normal (2% employee + employer)'),
+                          child: Text('Normal (2% employee + employer)', maxLines: 1, overflow: TextOverflow.ellipsis),
                         ),
                       ],
                       onChanged: saving
@@ -7699,6 +7702,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                               setDialogState(() => socsoEnabled = value),
                     ),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: socsoCategory,
                       decoration: const InputDecoration(
                         labelText: 'SOCSO Category',
@@ -7707,11 +7711,11 @@ class _AdminDashboardState extends State<AdminDashboard>
                       items: const [
                         DropdownMenuItem(
                           value: 'type1',
-                          child: Text('Type 1 - Employer + Employee'),
+                          child: Text('Type 1 - Employer + Employee', maxLines: 1, overflow: TextOverflow.ellipsis),
                         ),
                         DropdownMenuItem(
                           value: 'type2',
-                          child: Text('Type 2 - Employer Only'),
+                          child: Text('Type 2 - Employer Only', maxLines: 1, overflow: TextOverflow.ellipsis),
                         ),
                       ],
                       onChanged: saving || !socsoEnabled
