@@ -1,0 +1,147 @@
+name: Bootstrap KURSUS Payroll from AL BAIK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/bootstrap-kursus.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  initialize-new-company:
+    if: github.repository == 'wajisumiliya/kursus'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Obtain source code (no source Git history)
+        run: |
+          git clone --depth 1 https://github.com/wajisumiliya/albaik.git /tmp/albaik-source
+          rsync -a --exclude='.git' --exclude='.env' --exclude='.env.*' \
+            --exclude='*.pem' --exclude='*.key' --exclude='*.p12' \
+            --exclude='*.sqlite' --exclude='*.sqlite3' \
+            --exclude='node_modules' --exclude='build' --exclude='.dart_tool' \
+            --exclude='.github/workflows' /tmp/albaik-source/ ./
+          mkdir -p .github/workflows
+          cp /tmp/albaik-source/.github/workflows/ci.yml .github/workflows/ci.yml
+      - name: Set neutral branding and separate installation identity
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, zlib, struct, os
+          def replace_file(path, changes):
+              p=Path(path)
+              if not p.exists(): return
+              s=p.read_text(encoding='utf-8')
+              for a,b in changes: s=s.replace(a,b)
+              p.write_text(s,encoding='utf-8')
+          # Keep all application logic while separating company registration and deployment.
+          changes=[
+            ('albaik-speed-mart','kursus-new-company'),
+            ('AL BAIK SPEED MART','NEW COMPANY'),
+            ('Al Baik Speed Mart','New Company'),
+            ('Al Baik Distributors Sdn. Bhd.','New Company'),
+            ('AL BAIK','NEW COMPANY'),
+            ('Al Baik','New Company'),
+            ('HASANI MART','NEW COMPANY'),
+            ('Hasani Mart','New Company'),
+            ('Hasani Books','New Company'),
+            ('HASANI BOOKS','NEW COMPANY'),
+            ('@albaik.local','@kursus.local'),
+          ]
+          text_ext={'.dart','.js','.mjs','.cjs','.json','.yaml','.yml','.md','.html','.css','.sql','.sh','.ps1','.txt','.xml','.gradle','.properties'}
+          for p in Path('.').rglob('*'):
+              if not p.is_file() or p.suffix.lower() not in text_ext: continue
+              if '.git' in p.parts or p.name=='bootstrap-kursus.yml': continue
+              try: replace_file(p,changes)
+              except UnicodeDecodeError: continue
+          replace_file('backend/src/company-database.js',[("'albaik-speed-mart'","'kursus-new-company'")])
+          replace_file('render.yaml', [('name: albaik-payroll-api','name: kursus-payroll-api'),('name: albaik-payroll','name: kursus-payroll')])
+          replace_file('pubspec.yaml',[('name: albaik_payroll_portal','name: kursus_payroll_portal')])
+          replace_file('backend/src/startup-accounts.js',[('@albaik.local','@kursus.local')])
+          # Placeholders retain existing asset paths; new logos will be supplied by owner.
+          def png(width,height):
+              def chunk(t,b): return struct.pack('!I',len(b))+t+b+struct.pack('!I',zlib.crc32(t+b)&0xffffffff)
+              rows=[]
+              for y in range(height):
+                  pixels=bytearray([0])
+                  for x in range(width):
+                      bg=(32,49,72) if x>8 and x<width-8 and y>8 and y<height-8 else (255,255,255)
+                      pixels.extend((*bg,255))
+                  rows.append(bytes(pixels))
+              return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!IIBBBBB',width,height,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows),9))+chunk(b'IEND',b'')
+          placeholder=png(220,100)
+          for filename in ['assets/albaik_logo.png','assets/albaik_app_icon.png','backend/assets/albaik_logo.png']:
+              p=Path(filename)
+              if p.exists():p.write_bytes(placeholder)
+          # Do not ship inherited brand logo JPG.
+          p=Path('assets/hasani_mart.jpeg')
+          if p.exists():
+              p.unlink()
+              # Keep legacy path valid as a neutral PNG asset (Flutter decodes by bytes).
+              p.write_bytes(placeholder)
+          Path('README.md').write_text("""# KURSUS Payroll — Fresh Company Installation
+
+This independent copy preserves the payroll application's features while using
+placeholder branding and a new company database identity.
+
+## Mandatory before use
+1. Provision a NEW empty Neon PostgreSQL database. Never connect to AL BAIK.
+2. Set unique DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD on the new Render API.
+3. Run `npm ci --prefix backend` and `npm --prefix backend run db:init`.
+4. Deploy using render.yaml and set the frontend API_BASE_URL to the NEW API address.
+5. Configure company name, registration, address, contact information, branches,
+   approved payroll policies, and replacement logos prior to live usage.
+6. Confirm no old company branding or business-specific rules remain.
+7. Run `npm --prefix backend test`, `flutter test`, and `flutter analyze`.
+
+No real employee/payroll records are imported by this repository bootstrap.
+Keep this payroll repository PRIVATE if it will contain proprietary material.
+Firebase remains disabled until a new-company Firebase project is configured.
+""",encoding='utf-8')
+          Path('NEW_COMPANY_SETUP.md').write_text("""# New Company Configuration Checklist
+
+- [ ] New company legal name and business registration number
+- [ ] Logo, contact details and registered address
+- [ ] Approved company branches / operating units
+- [ ] New dedicated Neon database (empty)
+- [ ] New JWT secret and administrator credentials
+- [ ] New Render API and frontend services / URLs
+- [ ] Configure company branding throughout login, sidebar and printable documents
+- [ ] Validate salary, overtime, statutory contributions, leave and attendance policy
+- [ ] Confirm no legacy company-specific IDs or exceptions remain
+- [ ] Run backend, frontend and deployment checks before live payroll
+
+## Backend initialization
+```bash
+cd backend
+npm ci
+cp .env.example .env
+# Set a NEW DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD.
+npm run db:init
+npm test
+npm start
+```
+
+The database initialization intentionally refuses existing unmarked databases.
+Never use a database from the source company.
+""",encoding='utf-8')
+          PY
+      - name: Confirm output has source files and no dot-env secrets
+        run: |
+          test -f lib/main.dart
+          test -f backend/src/server.js
+          test -f backend/schema/base.sql
+          test -f pubspec.yaml
+          test ! -f backend/.env
+          test ! -f .env
+      - name: Commit full application as KURSUS initial version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Import full payroll application for independent KURSUS new-company setup" || exit 0
+          git push origin HEAD:main
