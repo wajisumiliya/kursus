@@ -44,6 +44,8 @@ test('KURSUS administration migrates safely and enforces live account, branch, a
   try {
     const run = script => execute(process.execPath, [script], {cwd, env});
     await run('scripts/init-clean-database.js');
+    await pool.query('ALTER TABLE public.app_user RENAME CONSTRAINT app_user_role_check TO imported_role_allowlist');
+    await pool.query("ALTER TABLE public.app_user ADD CONSTRAINT nonempty_role CHECK (length(role) > 0)");
     await pool.query(`
       INSERT INTO public.branches (id,name) VALUES ('SP','Sungai Petani'),('OLD','Prior branch');
       INSERT INTO public.employees (employee_id,name,branch_id) VALUES
@@ -76,6 +78,11 @@ test('KURSUS administration migrates safely and enforces live account, branch, a
     })();
     await Promise.all([run('scripts/migrate-administration.js'), run('scripts/migrate-administration.js')]);
     assert.deepEqual(await preserve(), {...previous, original_branch: {...previous.original_branch, email: ''}});
+    const {rows: constraints} = await pool.query(
+      "SELECT conname FROM pg_constraint WHERE conrelid='public.app_user'::regclass",
+    );
+    assert.ok(constraints.some(row => row.conname === 'nonempty_role'));
+    assert.ok(!constraints.some(row => row.conname === 'imported_role_allowlist'));
     const [rootHash, employeeHash] = await Promise.all([bcrypt.hash(rootPassword, 4), bcrypt.hash(employeePassword, 4)]);
     await pool.query(`
       INSERT INTO public.app_user (username,role,employee_id,"passwordHash",first_login)

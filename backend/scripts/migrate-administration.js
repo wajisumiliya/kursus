@@ -27,6 +27,7 @@ try {
       '20261130_branch_reporting_access',
       '20261130_operational_module_controls',
       '20261130_overtime_multiplier',
+      '20261130_legacy_role_constraint',
     ];
     for (const migration of migrations) {
       const version = migration + '_v1';

@@ -60,7 +60,12 @@ try {
   });
   console.log('Initial Super Admin created.');
 } catch (error) {
-  console.error(error.code ? 'Super Admin setup failed: ' + error.code : error.message);
+  if (error.code === '23514') {
+    console.error('Super Admin setup failed: database check constraint ' + (error.constraint ?? '(unnamed)'));
+    console.error('Apply the KURSUS administration migrations to this database before retrying.');
+  } else {
+    console.error(error.code ? 'Super Admin setup failed: ' + error.code : error.message);
+  }
   process.exitCode = 1;
 } finally {
   prompt.close();
