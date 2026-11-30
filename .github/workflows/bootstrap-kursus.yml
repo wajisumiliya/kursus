@@ -26,7 +26,6 @@ jobs:
             --exclude='node_modules' --exclude='build' --exclude='.dart_tool' \
             --exclude='.github/workflows' /tmp/albaik-source/ ./
           mkdir -p .github/workflows
-          cp /tmp/albaik-source/.github/workflows/ci.yml .github/workflows/ci.yml
       - name: Install image dependency for neutral assets
         run: python3 -m pip install --quiet pillow
       - name: Set neutral branding and separate installation identity
