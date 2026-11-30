@@ -112,77 +112,22 @@ class PremiumPortalSidebar extends StatelessWidget {
     );
   }
 
-  Widget _brandTile(String asset, String label) => Expanded(
-    child: Container(
-      height: 55,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: _goldDark),
-      ),
-      child: Image.asset(asset, fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => Center(child: Text(label,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: _navy, fontSize: 9, fontWeight: FontWeight.w800)))),
-    ),
-  );
-
-  Widget _groupLogo() => Column(children: [
+  Widget _logo() => Column(children: [
     Container(
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: _gold, width: 1.6),
-        boxShadow: const [BoxShadow(color: Color(0x40F5C451), blurRadius: 9)],
-      ),
-      child: Row(children: [
-        _brandTile('assets/albaik_logo.png', 'NEW COMPANY SPEEDMART'),
-        const SizedBox(width: 5),
-        _brandTile('assets/hasani_mart.jpeg', 'hasaniMART'),
-        const SizedBox(width: 5),
-        _brandTile('assets/albaik_catering.png', 'NEW COMPANY CATERING'),
-      ]),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _gold)),
+      child: Image.asset('assets/hasani_management.png', height: 58,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => const Text('Hasani Management & Consultancy Sdn. Bhd.',
+          textAlign: TextAlign.center, style: TextStyle(color: _navy, fontWeight: FontWeight.bold))),
     ),
     const SizedBox(height: 10),
-    const Row(children: [
-      Expanded(child: Divider(color: _goldDark)),
-      Padding(padding: EdgeInsets.symmetric(horizontal: 5),
-        child: Text('PAYROLL MANAGEMENT', style: TextStyle(
-          color: _gold, fontSize: 10, fontWeight: FontWeight.w800))),
-      Expanded(child: Divider(color: _goldDark)),
-    ]),
+    Text(referenceDashboardStyle ? 'PAYROLL MANAGEMENT' : portalLabel.toUpperCase(),
+      style: const TextStyle(color: _gold, fontSize: 11, fontWeight: FontWeight.w800)),
   ]);
-
-  Widget _logo() => referenceDashboardStyle ? _groupLogo() : Column(
-        children: [
-          Container(
-            padding: EdgeInsets.all(referenceDashboardStyle ? 5 : 9),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Image.asset('assets/albaik_logo.png',
-                width: referenceDashboardStyle ? 170 : 176,
-                errorBuilder: (context, error, stackTrace) => const Text(
-                    'NEW COMPANY',
-                    style: TextStyle(
-                        color: _navy,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 18))),
-          ),
-          SizedBox(height: referenceDashboardStyle ? 5 : 10),
-          Text(
-              referenceDashboardStyle
-                  ? 'PAYROLL MANAGEMENT'
-                  : portalLabel.toUpperCase(),
-              style: TextStyle(
-                  color: _gold,
-                  fontSize: 11,
-                  letterSpacing: referenceDashboardStyle ? .7 : 2.2,
-                  fontWeight: FontWeight.w800)),
-        ],
-      );
 
   Widget _menuItem(PremiumPortalSidebarItem item) => Material(
         color: Colors.transparent,
