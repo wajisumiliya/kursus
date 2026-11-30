@@ -1485,16 +1485,14 @@ class _ReferencePayrollDashboard extends StatelessWidget {
                       _header(context),
                       const SizedBox(height: 12),
                       if (view.reports != null) ...[view.reports!, const SizedBox(height: 12)],
-                      _kpis(context, metrics),
-                      const SizedBox(height: 12),
                       _topAnalytics(context, metrics),
-                      const SizedBox(height: 16),
-                      _responsive(context, [(1.8, _panel('Monthly Payroll Records', _simpleTable(['Employee', 'Gross', 'Net'], _periodPayroll().take(5).map((r) => ['${r['employee_id'] ?? ''}', view.money(_gross(r)), view.money(_net(r))]).toList()))), (1.0, _panel('Pending Approvals & Alerts', _approvals(metrics)))], minWide: 850),
                       const SizedBox(height: 12),
                       _middleAnalytics(context, metrics),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
                       _panel('Quick Actions', _quickActions()),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
+                      _responsive(context, [(1.8, _panel('Monthly Payroll Records', _simpleTable(['Employee', 'Gross', 'Net'], _periodPayroll().take(5).map((r) => ['${r['employee_id'] ?? ''}', view.money(_gross(r)), view.money(_net(r))]).toList()))), (1.0, _panel('Pending Approvals & Alerts', _approvals(metrics)))], minWide: 850),
+                      const SizedBox(height: 12),
                       _detailsAndTools(),
                     ]))),
               ),
@@ -1797,13 +1795,17 @@ class _ReferencePayrollDashboard extends StatelessWidget {
       _responsive(
         context,
         [
-          (2.35, _panel('Monthly Payroll Trend', _payrollTrend())),
+          (1.65, _panel('Monthly Payroll Trend', _payrollTrend())),
           (
             1.08,
             _panel(
                 'Payroll Split (${DateFormat('MMMM yyyy').format(view.month)})',
                 _payrollSplit())
           ),
+          (1.05, _panel('Payroll Highlights', Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final item in [('Total Employees', '${m.people.length}'), ('Monthly Payroll Amount', view.money(view.gross)), ('Net Payroll', view.money(view.gross - view.deductions)), ('Total Deductions', view.money(view.deductions))])
+              Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(children: [Expanded(child: Text(item.$1, style: const TextStyle(fontSize: 12))), Text(item.$2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12))])),
+          ]))),
         ],
         minWide: 800,
       );
@@ -2632,28 +2634,29 @@ class IvoryAdminReportCard extends StatelessWidget {
         width: width,
         child: Material(
           color: Colors.white,
-          elevation: 0,
+          elevation: 1,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
             side: const BorderSide(color: adminBorder),
           ),
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(16),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   SizedBox(
-                    height: 32,
+                    width: 86,
+                    height: 48,
                     child: logoBytes != null
                         ? Align(
-                            alignment: Alignment.centerLeft,
+                            alignment: Alignment.center,
                             child: Image.memory(
                               logoBytes!,
-                              width: 90,
-                              height: 30,
+                              width: 78,
+                              height: 42,
                               fit: BoxFit.contain,
                               alignment: Alignment.centerLeft,
                               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
@@ -2664,9 +2667,9 @@ class IvoryAdminReportCard extends StatelessWidget {
                             child: Icon(icon, color: adminGold, size: 26),
                           ),
                   ),
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
+                  const SizedBox(width: 10),
+                  Container(width: 1, height: 48, color: adminBorder),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2706,8 +2709,6 @@ class IvoryAdminReportCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   const Icon(Icons.chevron_right, color: adminGold, size: 17),
-                    ],
-                  ),
                 ],
               ),
             ),
