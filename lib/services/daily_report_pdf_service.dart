@@ -21,7 +21,7 @@ class DailyReportPdfService {
     }
     pw.MemoryImage? logo;
     try {
-      final logoData = await rootBundle.load('assets/albaik_logo.png');
+      final logoData = await rootBundle.load('assets/hasani_management.png');
       logo = pw.MemoryImage(logoData.buffer.asUint8List(
         logoData.offsetInBytes,
         logoData.lengthInBytes,
