@@ -159,7 +159,7 @@ class _RequestAdminDashboardState extends State<RequestAdminDashboard> {
             child: IgnorePointer(
               child: Opacity(
                 opacity: .035,
-                child: Image.asset('assets/albaik_logo.png', width: 460),
+                child: Image.asset('assets/hasani_management.png', width: 460),
               ),
             ),
           ),
@@ -214,7 +214,7 @@ class _RequestAdminDashboardState extends State<RequestAdminDashboard> {
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Image.asset('assets/albaik_logo.png',
+          Image.asset('assets/hasani_management.png',
               width: 158,
               errorBuilder: (_, __, ___) => const Text('NEW COMPANY',
                   style: TextStyle(
