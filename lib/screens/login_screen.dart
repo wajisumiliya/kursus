@@ -814,19 +814,41 @@ class _LoginScreenState extends State<LoginScreen>
         const Text('Hasani Management & Consultancy Sdn. Bhd.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF657083))),
       ])))));
       if (!wide) return form;
-      return Row(children: [
-        Expanded(flex: 46, child: Stack(fit: StackFit.expand, children: [
-          CustomPaint(painter: _HasaniOfficeArtwork()),
-          Positioned(left: constraints.maxWidth * .12, right: constraints.maxWidth * .065,
-            top: constraints.maxHeight * .10, bottom: constraints.maxHeight * .48,
-            child: Center(child: SingleChildScrollView(child: logos()))),
-          IgnorePointer(child: CustomPaint(painter: _HasaniSignatureDivider())),
-        ])),
-        Expanded(flex: 54, child: Stack(fit: StackFit.expand, children: [
-          CustomPaint(painter: _HasaniSkyline()),
-          Padding(padding: EdgeInsets.only(bottom: constraints.maxHeight * .17), child: form),
-        ])),
-      ]);
+      return Center(child: FittedBox(fit: BoxFit.contain, child: SizedBox(
+        width: 1648, height: 928,
+        child: Stack(children: [
+          Positioned.fill(child: Image.asset('assets/hasani_model2.png', fit: BoxFit.fill)),
+          Positioned(left: 944, top: 359, width: 586, height: 63,
+            child: TextField(controller: usernameController, enabled: !loading,
+              autofillHints: const [AutofillHints.username], textInputAction: TextInputAction.next,
+              style: const TextStyle(fontSize: 24, color: Color(0xFF303846)),
+              decoration: field('Email / Username', Icons.mail_outline).copyWith(
+                labelText: null, hintText: 'Email / Username', fillColor: const Color(0xFFF8F9FB),
+                contentPadding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16)))),
+          Positioned(left: 944, top: 439, width: 586, height: 63,
+            child: TextField(controller: passwordController, enabled: !loading, obscureText: obscurePassword,
+              autofillHints: const [AutofillHints.password], onSubmitted: (_) => _login(),
+              style: const TextStyle(fontSize: 24, color: Color(0xFF303846)),
+              decoration: field('Password', Icons.lock_outline).copyWith(
+                labelText: null, hintText: 'Password', fillColor: const Color(0xFFF8F9FB),
+                contentPadding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                suffixIcon: IconButton(onPressed: () => setState(() => obscurePassword = !obscurePassword),
+                  icon: Icon(obscurePassword ? Icons.visibility_off : Icons.visibility))))),
+          Positioned(left: 1325, top: 507, width: 205, height: 38,
+            child: TextButton(style: TextButton.styleFrom(backgroundColor: const Color(0xFFFCFCFD),
+              foregroundColor: navy, padding: EdgeInsets.zero),
+              onPressed: loading ? null : _showForgotPasswordDialog,
+              child: const Text('Forgot Password?', style: TextStyle(fontSize: 20)))),
+          Positioned(left: 944, top: 566, width: 586, height: 68,
+            child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF071E56),
+              foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+              onPressed: loading ? null : _login, icon: const Icon(Icons.login, size: 32),
+              label: Text(loading ? 'Signing in...' : 'Login', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold)))),
+          if (errorMessage != null) Positioned(left: 944, top: 637, width: 586,
+            child: Material(color: Colors.white, child: Padding(padding: const EdgeInsets.all(8),
+              child: Text(errorMessage!, style: const TextStyle(color: red, fontSize: 18))))),
+        ]),
+      )));
     })));
   }
 
