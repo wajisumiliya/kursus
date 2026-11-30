@@ -50,7 +50,7 @@ class PremiumPortalSidebar extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: referenceDashboardStyle ? const [Color(0xFF790B25), Color(0xFF490713)] : const [_navyLight, _navy],
+          colors: referenceDashboardStyle ? const [Color(0xFF102C54), Color(0xFF081B36)] : const [_navyLight, _navy],
         ),
       ),
       child: Stack(
@@ -143,7 +143,7 @@ class PremiumPortalSidebar extends StatelessWidget {
               gradient: item.selected
                   ? (referenceDashboardStyle
                       ? const LinearGradient(
-                          colors: [Color(0xFFBA7928), Color(0xFF8F5315)])
+                          colors: [Color(0xFF24569B), Color(0xFF163B70)])
                       : const LinearGradient(colors: [_gold, _goldDark]))
                   : null,
               borderRadius: BorderRadius.circular(12),
