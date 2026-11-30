@@ -814,7 +814,7 @@ class _LoginScreenState extends State<LoginScreen>
         const Text('Hasani Management & Consultancy Sdn. Bhd.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF657083))),
       ])))));
       if (!wide) return form;
-      return Center(child: FittedBox(fit: BoxFit.contain, child: SizedBox(
+      return Center(child: FittedBox(fit: BoxFit.fill, child: SizedBox(
         width: 1648, height: 928,
         child: Stack(children: [
           Positioned.fill(child: Image.asset('assets/hasani_model2.png', fit: BoxFit.fill)),
