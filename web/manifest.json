@@ -1,11 +1,11 @@
 {
-  "name": "NEW COMPANY Payroll",
-  "short_name": "NEW COMPANY Payroll",
+  "name": "Hasani Management & Consultancy Sdn. Bhd.",
+  "short_name": "Hasani Management",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#82151b",
-  "description": "Private payroll portal for NEW COMPANY",
+  "description": "Private payroll portal for Hasani Management & Consultancy Sdn. Bhd.",
   "icons": [
     {
       "src": "icons/Icon-192.png",
