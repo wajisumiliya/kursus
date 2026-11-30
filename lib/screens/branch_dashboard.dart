@@ -294,7 +294,7 @@ class _BranchPortalState extends State<BranchPortal>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Image(
-                    image: AssetImage((BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/albaik_logo.png' : BranchBrand.of(branchDisplayName).logo)),
+                    image: AssetImage((BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/hasani_management.png' : BranchBrand.of(branchDisplayName).logo)),
                     width: 540,
                   ),
                   SizedBox(height: 16),
@@ -409,7 +409,7 @@ class _BranchPortalState extends State<BranchPortal>
       profileName: branchDisplayName,
       profileDetail: service.currentUser?.displayName ?? 'Branch account',
       profileIcon: Icons.storefront_rounded,
-      profileImageAsset: (BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/albaik_logo.png' : BranchBrand.of(branchDisplayName).logo),
+      profileImageAsset: (BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/hasani_management.png' : BranchBrand.of(branchDisplayName).logo),
       items: [
         item('Dashboard', Icons.grid_view_rounded, 0),
         item('Attendance', Icons.event_available_rounded, 1),
@@ -547,7 +547,7 @@ class _BranchPortalState extends State<BranchPortal>
               ],
             ),
             child: Image.asset(
-              (BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/albaik_logo.png' : BranchBrand.of(branchDisplayName).logo),
+              (BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/hasani_management.png' : BranchBrand.of(branchDisplayName).logo),
               width: 158,
               errorBuilder: (context, error, stackTrace) => Text(
                 BranchBrand.of(branchDisplayName).name,
@@ -579,7 +579,7 @@ class _BranchPortalState extends State<BranchPortal>
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(9),
                   ),
-                  child: Image.asset((BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/albaik_logo.png' : BranchBrand.of(branchDisplayName).logo),
+                  child: Image.asset((BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/hasani_management.png' : BranchBrand.of(branchDisplayName).logo),
                       fit: BoxFit.contain),
                 ),
                 const SizedBox(width: 9),
@@ -3812,7 +3812,7 @@ class _BranchPortalState extends State<BranchPortal>
             child: Opacity(
               opacity: .035,
               child: Image.asset(
-                (BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/albaik_logo.png' : BranchBrand.of(branchDisplayName).logo),
+                (BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/hasani_management.png' : BranchBrand.of(branchDisplayName).logo),
                 width: 420,
                 fit: BoxFit.contain,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
@@ -3881,7 +3881,7 @@ class _BranchPortalState extends State<BranchPortal>
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(6),
                             ),
-                            child: Image.asset((BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/albaik_logo.png' : BranchBrand.of(branchDisplayName).logo),
+                            child: Image.asset((BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/hasani_management.png' : BranchBrand.of(branchDisplayName).logo),
                                 fit: BoxFit.contain),
                           ),
                           const SizedBox(width: 6),
