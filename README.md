@@ -1,9 +1,18 @@
-# KURSUS Payroll — New Company Setup
+# KURSUS Payroll — Fresh Company Installation
 
-This repository is being prepared as an independent new-company copy of the `wajisumiliya/albaik` payroll application.
+This independent copy preserves the payroll application's features while using
+placeholder branding and a new company database identity.
 
-**Do not reuse the AL BAIK / Hasani production database, API endpoint, secrets, employee records, or Firebase credentials.** Provision a dedicated Neon PostgreSQL database and fresh Render services.
+## Mandatory before use
+1. Provision a NEW empty Neon PostgreSQL database. Never connect to AL BAIK.
+2. Set unique DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD on the new Render API.
+3. Run `npm ci --prefix backend` and `npm --prefix backend run db:init`.
+4. Deploy using render.yaml and set the frontend API_BASE_URL to the NEW API address.
+5. Configure company name, registration, address, contact information, branches,
+   approved payroll policies, and replacement logos prior to live usage.
+6. Confirm no old company branding or business-specific rules remain.
+7. Run `npm --prefix backend test`, `flutter test`, and `flutter analyze`.
 
-Company name, business registration, address, phone, email, branches, logo, statutory numbers, and payslip identity will be supplied later.
-
-See `NEW_COMPANY_SETUP.md` for initialization requirements. The application must not be deployed until company-specific identifiers and hard-coded branding have been replaced and tests have passed.
+No real employee/payroll records are imported by this repository bootstrap.
+Keep this payroll repository PRIVATE if it will contain proprietary material.
+Firebase remains disabled until a new-company Firebase project is configured.

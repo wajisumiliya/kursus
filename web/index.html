@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="description" content="NEW COMPANY Payroll Portal">
+  <meta name="theme-color" content="#82151b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="NEW COMPANY Payroll">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/Icon-192.png">
+  <link rel="manifest" href="manifest.json">
+  <title>NEW COMPANY Payroll</title>
+</head>
+<body>
+  <script>
+    const retireFlutterCache = async () => {
+      const tasks = [];
+      if ('serviceWorker' in navigator) {
+        tasks.push(navigator.serviceWorker.getRegistrations().then((registrations) =>
+          Promise.all(registrations.filter((registration) =>
+            registration.scope === document.baseURI &&
+            [registration.active, registration.waiting, registration.installing].some((worker) =>
+              worker && new URL(worker.scriptURL).pathname.endsWith('/flutter_service_worker.js'))
+          ).map((registration) => registration.unregister()))
+        ));
+      }
+      if ('caches' in window) {
+        tasks.push(Promise.all(['flutter-app-cache', 'flutter-temp-cache', 'flutter-app-manifest']
+          .map((key) => caches.delete(key))));
+      }
+      await Promise.allSettled(tasks);
+    };
+
+    window.reloadLatestPayrollApp = async () => {
+      await retireFlutterCache();
+      const url = new URL(location.href);
+      url.searchParams.set('_app_refresh', Date.now().toString());
+      location.replace(url.toString());
+    };
+
+    retireFlutterCache().finally(() => {
+      const bootstrap = document.createElement('script');
+      bootstrap.src = 'flutter_bootstrap.js';
+      document.body.appendChild(bootstrap);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+name: kursus_payroll_portal
+
+description: NEW COMPANY private payroll portal for Web.
+
+publish_to: "none"
+
+version: 0.1.0+1
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+
+  intl: ^0.19.0
+  pdf: ^3.11.1
+  printing: ^5.13.4
+
+  shared_preferences: ^2.5.5
+  csv: ^6.0.0
+  file_picker: ^10.3.10
+
+  postgrest: 2.8.0
+  http: ^1.6.0
+  in_app_update: ^4.2.3
+  image: ^4.3.0
+
+  firebase_core: ^3.15.2
+  firebase_messaging: ^15.2.10
+  flutter_local_notifications: ^18.0.1
+
+  excel_plus: ^2.15.0
+  archive: ^4.3.0
+  file_saver: ^0.2.14
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^5.0.0
+
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/albaik_logo.png
+    - assets/hasani_mart.jpeg
+    - assets/albaik_catering.png
+    - assets/albaik_app_icon.png
+    - assets/login_cat_cutout.png
+    - assets/login_cat_open_eyes.png
+    - assets/login_natural_tree.png
+    - assets/login_days/
+    - assets/login_arctic/
+    - assets/login_habitats/
+    - assets/penguins/family/
+    - assets/ea_form_template/
+    - assets/dashboard_epf_kwsp.png
+    - assets/official_socso_logo.png
+    - assets/dashboard_eis_icon.png
+    - assets/dashboard_hrdf_corp.png
+    - assets/employee_garden_courtyard.png
+    - assets/branch_botanical_park.png
+    - assets/garden_foreground_foliage.png
+    - assets/garden_fountain_atmosphere.png
+    - assets/employee_crystal_terrarium.png
+    - assets/penguin_habitat.png
+    - assets/penguins/
+    - assets/mystery_golden_egg.png
+
+# ============================================================================
+# APP ICON
+# ============================================================================
+
+flutter_launcher_icons:
+  android: false
+  ios: false
+
+  image_path: "assets/albaik_app_icon.png"
+
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/albaik_app_icon.png"

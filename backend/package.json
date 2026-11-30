@@ -1,0 +1,39 @@
+{
+  "name": "albaik-payroll-backend",
+  "version": "0.1.0",
+  "description": "NEW COMPANY Payroll Portal backend API",
+  "private": true,
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test",
+    "db:init": "node scripts/init-clean-database.js"
+  },
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.5",
+    "dotenv": "^17.0.0",
+    "exceljs": "^4.4.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.0.0",
+    "nodemailer": "10.1.7",
+    "pdfkit": "^0.20.2",
+    "pg": "^8.23.0"
+  },
+  "allowScripts": {
+    "bcrypt@6.0.0": true
+  },
+  "overrides": {
+    "deepmerge-ts": "^8.0.0",
+    "mysql2": "^3.24.0",
+    "exceljs": {
+      "uuid": "^11.1.1"
+    }
+  }
+}
