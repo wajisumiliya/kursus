@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../models/payroll.dart';
 import 'payroll_calculation_service.dart';
+import 'company_config.dart';
 
 class PdfService {
   static const payslipPageFormat = PdfPageFormat(
@@ -22,22 +23,13 @@ class PdfService {
     List<PayrollRecord> history = const [],
     List<AttendanceRecord> attendance = const [],
   }) async {
-    final branchKey = '$branchName $branchAddress ${employee.branchId}'.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final isSungaiPetani = branchKey.contains('sungaipetani') || employee.branchId.toUpperCase() == 'TEST-AB03';
-    final isAlorSetar = branchKey.contains('alorsetar') || employee.branchId.toUpperCase() == 'TEST-AB01';
-    final officialAddress = isSungaiPetani
-        ? 'No 70, Jalan Fairuz 4, Kawasan Perusahaan Ringan Bakar Arang, 08000 Sungai Petani, Kedah'
-        : isAlorSetar
-            ? 'No 9 Taman Seri Astana, Fasa 1, Jln Langgar, Hutan Kampung, 05150 Alor Setar, Kedah'
-            : branchAddress.trim();
-    if (officialAddress.isEmpty) {
-      throw StateError('Branch address unavailable. Assign Alor Setar or Sungai Petani to this employee.');
-    }
+    const isSungaiPetani = true;
+    const officialAddress = '${CompanyConfig.companyAddress}\nTel: ${CompanyConfig.companyPhone}';
     final document = pw.Document();
     pw.MemoryImage? logo;
 
     try {
-      final data = await rootBundle.load(isSungaiPetani ? 'assets/hasani_management.png' : 'assets/hasani_management.png');
+      final data = await rootBundle.load('assets/hasani_management.png');
       logo = pw.MemoryImage(
           data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
     } catch (_) {}
@@ -212,7 +204,7 @@ class PdfService {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  isSungaiPetani ? 'NEW COMPANY' : 'NEW COMPANY',
+                  CompanyConfig.companyName,
                   maxLines: 1,
                   style: pw.TextStyle(
                     fontSize: 5.8,
