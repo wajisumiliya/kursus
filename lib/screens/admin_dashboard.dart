@@ -346,7 +346,7 @@ class _AdminDashboardState extends State<AdminDashboard>
   final Set<String> _attendancePrintIds = {};
   String _payslipEmployeeSearch = '';
   bool? _payslipShowActiveEmployees = true;
-  String _attendanceSubmissionFilter = 'submitted';
+  String _attendanceSubmissionFilter = 'pending';
   DateTime _attendanceStatusDate = DateTime.now();
   String _attendanceStatusFilter = 'OFF';
   bool _attendanceStatusMonthly = false;
@@ -10053,7 +10053,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Select a branch to view submitted employee attendance. Admin can edit submitted attendance.',
+                  'Select a branch to enter, edit and finalize attendance directly. Branch submission is not required.',
                   style: TextStyle(color: Colors.black54),
                 ),
                 const SizedBox(height: 18),
@@ -10104,7 +10104,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                                 if (id.isEmpty) return;
                                 setState(() {
                                   selectedAttendanceBranchId = id;
-                                  _attendanceSubmissionFilter = 'submitted';
+                                  _attendanceSubmissionFilter = 'pending';
                                 });
                               },
                             );
@@ -10675,12 +10675,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                                           employee,
                                           otRecords,
                                         )
-                                    : submitted
-                                        ? () => _openAdminAttendance(
-                                              employee,
-                                              branchId,
-                                            )
-                                        : null,
+                                    : () => _openAdminAttendance(employee, branchId),
                         child: Card(
                           elevation: 0,
                           color: Colors.white.withValues(alpha: .82),
@@ -10806,7 +10801,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                                             ? '${otRecords.length} OT day(s) • ${_attendanceOtHoursText(employeeOtMinutes)}'
                                             : (submitted
                                                 ? '${records.length} day record(s) • View or edit'
-                                                : 'Waiting for submission'),
+                                                : 'Ready for attendance entry'),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -10815,8 +10810,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                                         ),
                                       ),
                                     ),
-                                    if (submitted || showingOt)
-                                      const Icon(
+                                    const Icon(
                                         Icons.chevron_right,
                                         size: 18,
                                         color: Colors.black45,
@@ -11643,10 +11637,10 @@ class _AdminDashboardState extends State<AdminDashboard>
         // Same attendance sheet as Branch Portal.
         editable: true,
 
-        // Admin does NOT submit attendance.
-        showSubmitButton: false,
+        // Admin can finalize attendance.
+        showSubmitButton: true,
 
-        // Admin can edit only after Branch has submitted.
+        // Admin can enter and finalize attendance directly.
         adminOnlyAfterSubmit: true,
       ),
     ).then((_) {
