@@ -1948,7 +1948,7 @@ app.post("/api/attendance-sheet/save-batch", authenticate, async (req, res) => {
   const submitStart = req.body?.submit_start == null ? null : String(req.body.submit_start);
   const submitEnd = req.body?.submit_end == null ? null : String(req.body.submit_end);
   const isSubmitting = submitStart != null || submitEnd != null;
-  if (isSubmitting && (role !== "BRANCH" ||
+  if (isSubmitting && (
       !/^\d{4}-\d{2}-\d{2}$/.test(submitStart ?? "") ||
       !/^\d{4}-\d{2}-\d{2}$/.test(submitEnd ?? "") || submitStart >= submitEnd ||
       [...dates].some(date => date < submitStart || date >= submitEnd))) {
@@ -1990,8 +1990,8 @@ app.post("/api/attendance-sheet/save-batch", authenticate, async (req, res) => {
     }
     if (isSubmitting) {
       await client.query(
-        "UPDATE public.attendance a SET is_submitted=true,submitted_at=NOW(),submitted_by='branch' FROM public.employees e WHERE a.employee_id=$1 AND a.employee_id=e.employee_id AND LOWER(TRIM(e.branch_id))=LOWER(TRIM($2)) AND a.attendance_date >= $3::date AND a.attendance_date < $4::date AND COALESCE(a.is_submitted,false)=false",
-        [employeeId, branchId, submitStart, submitEnd]);
+        "UPDATE public.attendance a SET is_submitted=true,submitted_at=NOW(),submitted_by=$5 FROM public.employees e WHERE a.employee_id=$1 AND a.employee_id=e.employee_id AND LOWER(TRIM(e.branch_id))=LOWER(TRIM($2)) AND a.attendance_date >= $3::date AND a.attendance_date < $4::date AND COALESCE(a.is_submitted,false)=false",
+        [employeeId, branchId, submitStart, submitEnd, role.toLowerCase()]);
     }
     await client.query("COMMIT");
     return res.json({ok:true,saved:rows.length,submitted:isSubmitting});
