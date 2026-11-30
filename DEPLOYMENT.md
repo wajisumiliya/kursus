@@ -1,12 +1,12 @@
-# Deploy NEW COMPANY Payroll
+# Deploy KURSUS Payroll
 
-Use the private `wajisumiliya/albaik` repository. Provision separate NEW COMPANY Render services and a dedicated NEW COMPANY Neon project. Use an independent synthetic-data staging environment before connecting a production database.
+Use `wajisumiliya/kursus`, the KURSUS Render services, and the dedicated KURSUS Neon project for Hasani Management & Consultancy Sdn. Bhd. Use an independent synthetic-data staging environment before connecting a production database.
 
 ## Prepare Neon
 
-1. In Neon, create a project owned by NEW COMPANY and choose PostgreSQL 17. Create a dedicated database named `albaik_payroll` and use the NEW COMPANY project’s database owner for initial deployment and application migrations.
+1. Use PostgreSQL 17 in the dedicated KURSUS Neon project. Use the KURSUS database owner for initial deployment and application migrations.
 2. In **Connect**, select the correct project, branch, database, and owner role. Use the direct connection string with TLS certificate and hostname verification (`sslmode=verify-full`). Retain other Neon-recommended parameters. Store it in Render as a secret. Verify the hostname and database against the Neon console independently before the first deploy.
-3. Confirm the database is empty, with no application relations. The startup command initializes the base schema, registers `kursus-new-company`, and applies recorded migrations. An unmarked database with existing relations or a conflicting company marker is rejected. The migration role needs permission to create schemas, install `pgcrypto`, and create or grant the local `authenticated`, `anon`, and `service_role` roles. Rehearse using the actual Neon owner on a disposable staging database. Keep database credentials server-side.
+3. For a fresh staging database, confirm it is empty before running `npm run db:init`. For existing KURSUS deployments, confirm exactly one `public.company_installation` row with `company_slug = 'kursus-new-company'`. The explicit initialization command registers an empty database and applies the base application migrations. An unmarked database with existing relations or a conflicting company marker is rejected. The migration role needs permission to create schemas, install `pgcrypto`, and create or grant the local `authenticated`, `anon`, and `service_role` roles. Rehearse using the actual Neon owner on a disposable staging database. Keep database credentials server-side.
 4. Set the Neon restore window to meet NEW COMPANY’s approved recovery objectives. Record the project and database, backup owner, restore window, and pre-deploy recovery timestamp in the private operations record.
 
 ## Configure Render
@@ -15,11 +15,11 @@ In Render, connect the NEW COMPANY GitHub repository. Apply the checked-in Bluep
 
 | Setting | Backend | Frontend |
 | --- | --- | --- |
-| Service name | `albaik-payroll-api` | `albaik-payroll` |
+| Service name | `kursus-payroll-api` | `kursus-payroll` |
 | Service type | Node Web Service | Static Site |
 | Root directory | `backend` | Repository root |
 | Build command | `npm ci` | `bash scripts/render-build-web.sh` |
-| Start command | `npm run db:init && npm start` | Managed by Render |
+| Start command | `npm start` | Managed by Render |
 | Publish directory | — | `./build/web` |
 | Health check | `/health` | — |
 | Routing | API endpoints | Rewrite `/*` to `/index.html` |
@@ -41,15 +41,42 @@ Use these environment variables. Configure actual Render or custom-domain HTTPS 
 
 Keep Firebase credentials unset and Flutter's `ENABLE_FIREBASE` flag disabled. In-app notifications continue using PostgreSQL. SMTP and Resend are optional. If email is required for OTP or password recovery, configure either the SMTP settings in [backend/.env.example](backend/.env.example) or `RESEND_API_KEY` and `RESEND_FROM` for an approved sender. Confirm actual delivery in staging. Leave branch and reviewer bootstrap variables unset unless explicitly approved.
 
+## Approve and apply the administration migrations
+
+Pause auto-deployment while preparing the release. Use your approved deployment operator and the dedicated KURSUS connection from your secret store. Review and execute the sequence on a synthetic staging database first. For a live upgrade, record the approved pre-deploy recovery timestamp and confirm the installation marker and the baseline employee, branch, salary and payslip records before applying migrations.
+
+Run these commands from the checkout against the approved KURSUS database:
+
+```bash
+npm ci --prefix backend
+npm --prefix backend run db:init
+npm --prefix backend run db:migrate-administration
+npm --prefix backend run admin:create-superadmin
+```
+
+The Super Admin command is interactive, masks password input and creates only the initial account. Skip it if the installation already has a Super Admin. Store initial credentials in the company vault. Use the Node API for browser data requests. Withdraw any previously configured direct Neon Data API signing keys through the KURSUS project settings as part of the approved cutover so database access follows session revocation.
+
+API startup requires the administration schema and starts without applying production migrations. Deploy the API and frontend together. Existing sessions must sign in again after the upgrade. Test Admin and Super Admin sign-in, verify branch and employee login are disabled initially, and compare the protected records with the pre-deploy baseline before opening traffic.
+
+For local development, use the isolated KURSUS development database and set `PORT=5102` and `FRONTEND_URL=http://127.0.0.1:8082` in the API process. Start the API with `npm --prefix backend run dev`. From the repo root, start Flutter with `npm run preview` using the SDK pinned in `.flutter-version`.
+
+On Windows PowerShell, use the Node 22 runtime. If the checkout is on a mapped drive, start the API without the file watcher:
+
+```powershell
+$env:PORT = '5102'
+$env:FRONTEND_URL = 'http://127.0.0.1:8082'
+npm --prefix backend start
+```
+
 ## Deploy and smoke test
 
 1. Confirm the two assigned Render hostnames and set the environment variables above. Pause auto-deploy for initial setup if the services need to be created before their final URLs are known. Deploy the backend first.
-2. From a trusted terminal, set `ALBAIK_API_ORIGIN` and `ALBAIK_WEB_ORIGIN` to the actual origins. Check the API health response and CORS preflight.
+2. From a trusted terminal, set `KURSUS_API_ORIGIN` and `KURSUS_WEB_ORIGIN` to the actual origins. Check the API health response and CORS preflight.
 
    ```bash
-   curl --fail-with-body --silent --show-error "$ALBAIK_API_ORIGIN/health"
-   curl -i -X OPTIONS "$ALBAIK_API_ORIGIN/api/auth/login" \
-     -H "Origin: $ALBAIK_WEB_ORIGIN" \
+   curl --fail-with-body --silent --show-error "$KURSUS_API_ORIGIN/health"
+   curl -i -X OPTIONS "$KURSUS_API_ORIGIN/api/auth/login" \
+     -H "Origin: $KURSUS_WEB_ORIGIN" \
      -H 'Access-Control-Request-Method: POST' \
      -H 'Access-Control-Request-Headers: content-type'
    ```
@@ -59,26 +86,8 @@ Keep Firebase credentials unset and Flutter's `ENABLE_FIREBASE` flag disabled. I
 4. Sign in as `ADMIN` through the site and rotate the bootstrap password through the application. Recheck login after restarting the backend. Confirm a newly initialized portal has no employee, branch, or payroll records. In staging, use synthetic fixtures to complete [the deployment checklist](DEPLOYMENT_CHECKLIST.md).
 5. Once staging gates pass, record the exact deploy commits, CI run, operators, backup timestamp, and smoke results. Enable production traffic only after company sign-off.
 
-## Recover a failed database migration
+## Roll back the administration release
 
-Confirm the connection still points to the dedicated NEW COMPANY database. An
-existing database must have the NEW COMPANY installation marker. If the schema
-already contains objects and migration history is missing, retry
-`npm --prefix backend run db:init` from the repository root with the corrected
-release. A failed migration rolls back the application migration transaction,
-including migration history written in that attempt. On a fresh installation,
-the committed base schema and company marker let the next run resume.
+The administration migration runner applies its changes and records their versions in a single PostgreSQL transaction. A failed attempt rolls the transaction back. Verify the target KURSUS installation and resolve the migration error before retrying.
 
-For development troubleshooting, `NODE_ENV=development` logs the failed phase
-or migration version and its SQLSTATE. Capture those two fields when reporting
-a failure. Keep production in `NODE_ENV=production`. Investigate incompatible
-objects or invalid stored values against an approved backup before modifying
-them. Migration history is written by the runner after successful execution.
-
-## Backup and rollback
-
-Before every payroll-affecting release, record a Neon recovery timestamp and verify the restore window. If a logical backup is required, use PostgreSQL 17 `pg_dump --format=custom` against the verified NEW COMPANY database. Supply credentials through a secure `PGSERVICE` configuration and password store. Encrypt the dump, restrict access, record its checksum and retention date, and verify restoration with `pg_restore` against a separate test database. Handle restored payroll data as production data.
-
-For an application regression, pause auto-deploy and use Render’s deploy history to roll back the affected service to its previous successful commit. Confirm the old version is compatible with the applied migrations. Verify health, login, and browser asset refresh. Keep the live database intact.
-
-For a database incident, stop affected writes and restore the approved recovery point to a separate Neon branch or database. Verify the company marker, migration history, roles, and reconciled payroll records there. Have the authorized operator approve any cutover and account for writes after the recovery point before updating the backend connection. Never reset, delete, or restore over the live database during diagnosis.
+After a successful migration, preserve the live database and audit data. Pause traffic and scheduled processing, and use a separate authorized Neon restore branch to rehearse a rollback. Compare protected payroll, attendance, salary and employee records and reconcile writes made since deployment before selecting a recovery target. Keep the upgraded database available for reconciliation. Do not route traffic to an older API unless equivalent access restrictions are in place and verified.

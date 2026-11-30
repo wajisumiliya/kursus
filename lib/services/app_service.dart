@@ -20,6 +20,23 @@ import '../screens/supabase_service.dart';
 // APP USER
 // ============================================================================
 
+class AdminOperationalAccess {
+  const AdminOperationalAccess({required this.permissions, this.branches});
+
+  final List<String> permissions;
+  final List<String>? branches;
+
+  static AdminOperationalAccess? from(dynamic value) {
+    if (value is! Map || value['permissions'] is! List) return null;
+    return AdminOperationalAccess(
+      permissions: (value['permissions'] as List).whereType<String>().toList(),
+      branches: (value['branch_ids'] as List?)?.whereType<String>().toList(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'permissions': permissions, 'branch_ids': branches};
+}
+
 class app_user {
   final String username;
   final String role;
@@ -28,6 +45,7 @@ class app_user {
   final String? displayName;
   final String? staffScope;
   final bool isReviewer;
+  final AdminOperationalAccess? adminAccess;
 
   const app_user({
     required this.username,
@@ -37,6 +55,7 @@ class app_user {
     this.displayName,
     this.staffScope,
     this.isReviewer = false,
+    this.adminAccess,
   });
 
   String get _normalizedRole => role.trim().toLowerCase();
@@ -49,6 +68,16 @@ class app_user {
   }
 
   bool get isAdmin => _normalizedRole == 'admin';
+
+  bool get isSuperAdmin => _normalizedRole == 'superadmin';
+
+  String get portalPath {
+    if (isSuperAdmin) return '/superadmin';
+    if (isAdmin) return '/admin';
+    if (isBranch) return '/branch';
+    if (isEmployee) return '/employee';
+    return '/';
+  }
 
   bool get isBranch => _normalizedRole == 'branch';
 
@@ -77,6 +106,7 @@ class app_user {
       'display_name': displayName,
       'staff_scope': staffScope,
       'is_reviewer': isReviewer,
+      'admin_scope': adminAccess?.toJson(),
     };
   }
 
@@ -94,6 +124,7 @@ class app_user {
       staffScope:
           json['staff_scope']?.toString() ?? json['staffScope']?.toString(),
       isReviewer: json['is_reviewer'] == true || json['isReviewer'] == true,
+      adminAccess: AdminOperationalAccess.from(json['admin_scope'] ?? json['adminScope']),
     );
   }
 }
@@ -924,6 +955,22 @@ class AppService extends ChangeNotifier {
   app_user? _currentUser;
   String? _accessToken;
   String? _dataAccessToken;
+  Set<String> _portalPermissions = const {};
+
+  bool hasPortalPermission(String permission) => _portalPermissions.contains(permission);
+
+  Set<String> _readPortalPermissions(dynamic values) =>
+      values is List ? Set<String>.of(values.whereType<String>()) : const {};
+
+  Future<void> refreshPortalPermissions() async {
+    final token = _accessToken;
+    if (token == null || (_currentUser?.isBranch != true && _currentUser?.isEmployee != true)) return;
+    final validation = await _getAuth('/api/auth/me');
+    if (token != _accessToken) return;
+    final user = validation['user'];
+    _portalPermissions = _readPortalPermissions(user is Map ? user['permissions'] : null);
+    notifyListeners();
+  }
   String? _branchLoginActivityId;
   EmployeeGardenProgress _employeeGardenProgress =
       const EmployeeGardenProgress();
@@ -932,7 +979,7 @@ class AppService extends ChangeNotifier {
 
   bool get isLoggedIn => _currentUser != null;
 
-  bool get isAdmin => _currentUser?.isAdmin ?? false;
+  bool get isAdmin => _currentUser?.isAdmin == true || _currentUser?.isSuperAdmin == true;
 
   bool get isBranch => _currentUser?.isBranch ?? false;
 
@@ -1144,40 +1191,37 @@ class AppService extends ChangeNotifier {
       _currentUser = app_user.fromJson(Map<String, dynamic>.from(savedUser));
       _applyDatabaseSession();
 
-      try {
-        final validation = await _getAuth('/api/auth/me');
-        if (validation['ok'] != true || validation['user'] is! Map) {
-          await _clearStoredUser();
-          _currentUser = null;
-          _accessToken = null;
-          SupabaseService.setDatabaseAuth(null);
-          _dataAccessToken = null;
+      final validation = await _getAuth('/api/auth/me');
+      if (validation['ok'] != true || validation['user'] is! Map) {
+        await _clearStoredUser();
+        _currentUser = null;
+        _accessToken = null;
+        SupabaseService.setDatabaseAuth(null);
+        _dataAccessToken = null;
 
-          notifyListeners();
-          return;
-        }
-        _dataAccessToken =
-            validation['dataAccessToken']?.toString() ?? _dataAccessToken;
-        _applyDatabaseSession();
-        final verified = Map<String, dynamic>.from(validation['user']);
-        _currentUser = app_user(
-          username: verified['username']?.toString() ?? _currentUser!.username,
-          role: verified['role']?.toString() ?? _currentUser!.role,
-          branchId: verified['branchId']?.toString() ?? _currentUser!.branchId,
-          employeeId:
-              verified['employeeId']?.toString() ?? _currentUser!.employeeId,
-          displayName:
-              verified['displayName']?.toString() ?? _currentUser!.displayName,
-          staffScope: verified['staffScope']?.toString() ??
-              verified['staff_scope']?.toString() ??
-              _currentUser!.staffScope,
-          isReviewer: verified['isReviewer'] == true,
-        );
-        await _persistCurrentUser();
-      } catch (_) {
-        // Keep the still-present session during a temporary backend outage.
+        notifyListeners();
+        return;
       }
-
+      _dataAccessToken =
+          validation['dataAccessToken']?.toString() ?? _dataAccessToken;
+      _applyDatabaseSession();
+      final verified = Map<String, dynamic>.from(validation['user']);
+      _portalPermissions = _readPortalPermissions(verified['permissions']);
+      _currentUser = app_user(
+        username: verified['username']?.toString() ?? _currentUser!.username,
+        role: verified['role']?.toString() ?? _currentUser!.role,
+        branchId: verified['branchId']?.toString() ?? _currentUser!.branchId,
+        employeeId:
+            verified['employeeId']?.toString() ?? _currentUser!.employeeId,
+        displayName:
+            verified['displayName']?.toString() ?? _currentUser!.displayName,
+        staffScope: verified['staffScope']?.toString() ??
+            verified['staff_scope']?.toString() ??
+            _currentUser!.staffScope,
+        isReviewer: verified['isReviewer'] == true,
+        adminAccess: AdminOperationalAccess.from(verified['adminScope']),
+      );
+      await _persistCurrentUser();
       _applyDatabaseSession();
       await _loadDataForCurrentUser();
     } catch (_) {
@@ -1960,7 +2004,7 @@ class AppService extends ChangeNotifier {
       final role =
           userData['role']?.toString().trim().toLowerCase() ?? 'employee';
 
-      if (role == 'employee' && firstLogin) {
+      if (firstLogin && (role == 'employee' || data['requiresPasswordChange'] == true)) {
         _firstLoginOtpState = FirstLoginOtpState(
           employeeId: employeeId,
           email: email,
@@ -1995,7 +2039,7 @@ class AppService extends ChangeNotifier {
       }
 
       final isReviewer = userData['isReviewer'] == true;
-      String? displayName = backendEmployee['name']?.toString();
+      String? displayName = backendEmployee['name']?.toString() ?? userData['displayName']?.toString();
 
       final responseUsername = userData['username']?.toString().trim() ?? '';
       final responseEmail = userData['email']?.toString().trim() ?? '';
@@ -2005,7 +2049,7 @@ class AppService extends ChangeNotifier {
               ? responseEmail
               : enteredUsername;
 
-      if (!isReviewer) {
+      if (role == 'employee' && !isReviewer) {
         try {
           if (!_employeesLoaded) {
             await loadEmployeesFromSupabase();
@@ -2029,6 +2073,7 @@ class AppService extends ChangeNotifier {
         staffScope: userData['staffScope']?.toString() ??
             userData['staff_scope']?.toString(),
         isReviewer: isReviewer,
+        adminAccess: AdminOperationalAccess.from(userData['adminScope']),
       );
       _accessToken = data['accessToken']?.toString();
       if (_accessToken == null || _accessToken!.isEmpty) {
@@ -2036,6 +2081,7 @@ class AppService extends ChangeNotifier {
         return 'The server did not issue a valid session.';
       }
       _dataAccessToken = data['dataAccessToken']?.toString();
+      _portalPermissions = _readPortalPermissions(userData['permissions']);
       _applyDatabaseSession();
 
       _firstLoginOtpState = null;
@@ -2228,6 +2274,7 @@ class AppService extends ChangeNotifier {
         staffScope: userData['staffScope']?.toString() ??
             userData['staff_scope']?.toString(),
         isReviewer: isReviewer,
+        adminAccess: AdminOperationalAccess.from(userData['adminScope']),
       );
       _accessToken = data['accessToken']?.toString();
       if (_accessToken == null || _accessToken!.isEmpty) {
@@ -2235,6 +2282,7 @@ class AppService extends ChangeNotifier {
         return 'The server did not issue a valid session.';
       }
       _dataAccessToken = data['dataAccessToken']?.toString();
+      _portalPermissions = _readPortalPermissions(userData['permissions']);
       _applyDatabaseSession();
 
       _firstLoginOtpState = null;
@@ -2261,12 +2309,26 @@ class AppService extends ChangeNotifier {
   // ==========================================================================
 
   Future<void> _loadDataForCurrentUser() async {
-    if (isReviewer || _currentUser?.isRequestAdmin == true) {
+    if (isReviewer || _currentUser?.isRequestAdmin == true || _currentUser?.adminAccess != null) {
       employees.clear();
       payroll.clear();
       attendance.clear();
       users.clear();
       _employeesLoaded = false;
+      notifyListeners();
+      return;
+    }
+
+    if (_currentUser?.isBranch == true) {
+      employees.clear();
+      payroll.clear();
+      attendance.clear();
+      if (hasPortalPermission('branch_dashboard') || hasPortalPermission('branch_attendance_view')) {
+        await loadEmployeesFromSupabase();
+      }
+      if (hasPortalPermission('branch_attendance_view')) {
+        await loadAttendanceFromSupabase();
+      }
       notifyListeners();
       return;
     }
@@ -2310,8 +2372,17 @@ class AppService extends ChangeNotifier {
       }
     }
 
+    if (_accessToken != null) {
+      try {
+        await NeonApi.jsonRequest('/api/auth/logout').timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Clear the local session even when the server cannot be reached.
+      }
+    }
+
     _currentUser = null;
     _accessToken = null;
+    _portalPermissions = const {};
     _employeeGardenProgress = const EmployeeGardenProgress();
     SupabaseService.setDatabaseAuth(null);
     _dataAccessToken = null;

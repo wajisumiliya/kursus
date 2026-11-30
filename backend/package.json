@@ -9,7 +9,9 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "test": "node --test",
-    "db:init": "node scripts/init-clean-database.js"
+    "db:init": "node scripts/init-clean-database.js",
+    "db:migrate-administration": "node scripts/migrate-administration.js",
+    "admin:create-superadmin": "node scripts/create-superadmin.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

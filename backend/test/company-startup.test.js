@@ -60,6 +60,9 @@ test('clean company installation starts, authenticates its administrator and exp
   } finally {
    await database.end();
   }
+  const migration=launch('scripts/migrate-administration.js');
+  migration.stdout.resume();migration.stderr.resume();
+  assert.equal((await once(migration,'exit'))[0],0);
   server=launch('src/server.js');
   let logs='';server.stdout.on('data',chunk=>logs+=chunk);server.stderr.resume();
   let port;

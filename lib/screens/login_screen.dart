@@ -14,10 +14,6 @@ import '../services/login_habitat_scene.dart';
 import '../services/mystery_egg_hatch_controller.dart';
 import '../theme/daily_portal_theme.dart';
 import '../widgets/portal_penguin_companion.dart';
-import 'admin_dashboard.dart';
-import 'branch_dashboard.dart';
-import 'employee_portal.dart';
-import 'request_admin_dashboard.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen(
@@ -715,41 +711,14 @@ class _LoginScreenState extends State<LoginScreen>
   // PORTAL ROUTING
   // ============================================================
 
-  void _openCorrectPortal(dynamic user) {
+  void _openCorrectPortal(app_user user) {
     if (!mounted) return;
-
-    if (user.isAdmin) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => user.staffScope == 'requests'
-              ? const RequestAdminDashboard()
-              : const AdminDashboard(),
-        ),
-      );
+    if (user.portalPath != '/') {
+      Navigator.of(context).pushReplacementNamed(user.portalPath);
       return;
     }
-
-    if (user.isBranch) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => const BranchPortal(),
-        ),
-      );
-      return;
-    }
-
-    if (user.isEmployee) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => const EmployeePortal(),
-        ),
-      );
-      return;
-    }
-
     setState(() {
       loading = false;
-
       errorMessage = 'Your account does not have a valid portal role.';
     });
   }

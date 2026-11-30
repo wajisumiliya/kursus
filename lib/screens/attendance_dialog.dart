@@ -12,6 +12,7 @@ import '../services/attendance_net_hours.dart';
 import '../services/attendance_working_rules.dart';
 import '../services/attendance_payroll_service.dart';
 import '../services/app_service.dart';
+import '../services/neon_api.dart';
 import '../services/payroll_calculation_service.dart';
 import '../widgets/employee_photo.dart';
 
@@ -36,17 +37,17 @@ class AttendanceDialog extends StatefulWidget {
     required this.branchId,
     this.editable = true,
     this.showSubmitButton = false,
-    this.adminOnlyAfterSubmit = false,
+    this.adminView = false,
   });
 
   final Map<String, dynamic> employee;
   final DateTime month;
   final String branchId;
 
-  /// Branch: true. Admin: true + adminOnlyAfterSubmit. Employee: false.
+  /// Whether this user may edit attendance in the current sheet.
   final bool editable;
   final bool showSubmitButton;
-  final bool adminOnlyAfterSubmit;
+  final bool adminView;
 
   @override
   State<AttendanceDialog> createState() => _AttendanceDialogState();
@@ -229,6 +230,9 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
         ),
       ]);
       final allRows = results[0] as List<Map<String, dynamic>>;
+      _loadedAttendanceDays
+        ..clear()
+        ..addAll(allRows.map((row) => DateTime.tryParse('${row['attendance_date']}')?.day).whereType<int>());
       final dependencies = results[1] as Map<String, dynamic>;
       final salary = dependencies['salary'];
       if (salary is Map) {
@@ -261,10 +265,17 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
               DateTime.parse(row['roster_date'].toString()).day, row);
         }));
 
-      final rows = widget.editable
+      final rows = widget.editable || AppService.instance.isBranch
           ? allRows
           : allRows.where((row) => _toBool(row['is_submitted'])).toList();
 
+      _lockedApprovalDays
+        ..clear()
+        ..addAll(allRows
+            .where((row) => row['approval_status'] == 'approved' &&
+                dependencies['lock_after_approval'] != false)
+            .map((row) => DateTime.tryParse('${row['attendance_date']}')?.day)
+            .whereType<int>());
       _submittedDays.clear();
       for (final row in allRows) {
         if (!_toBool(row['is_submitted'])) continue;
@@ -273,9 +284,6 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
         if (submittedDate != null) _submittedDays.add(submittedDate.day);
       }
       submitted = _submittedDays.isNotEmpty;
-
-      // For admin view, the employee can only be edited after Branch submission.
-      // For employee view, rows are always read-only.
 
       for (final row in rows) {
         final date = DateTime.tryParse(
@@ -354,16 +362,16 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
     });
   }
 
-  bool get _canEdit {
-    if (!widget.editable) return false;
-    if (widget.adminOnlyAfterSubmit) return true;
-    return true;
-  }
+  bool get _canEdit => widget.editable;
 
   bool _canEditDay(int day) {
-    if (!_canEdit) return false;
-    if (widget.adminOnlyAfterSubmit) return true;
-    return !_submittedDays.contains(day);
+    if (!_canEdit || _lockedApprovalDays.contains(day)) return false;
+    if (widget.adminView) return true;
+    if (_submittedDays.contains(day)) return false;
+    final session = AppService.instance;
+    return !session.isBranch || session.hasPortalPermission(
+      _loadedAttendanceDays.contains(day) ? 'branch_attendance_edit' : 'branch_attendance_entry',
+    );
   }
 
   int? get _nextSubmissionEnd {
@@ -373,10 +381,13 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
     return null;
   }
 
-  bool get _canSubmitCheckpoint => !saving && (widget.adminOnlyAfterSubmit || _nextSubmissionEnd != null);
+  final _loadedAttendanceDays = <int>{};
+  final _lockedApprovalDays = <int>{};
+
+  bool get _canSubmitCheckpoint => !saving && (widget.adminView || _nextSubmissionEnd != null);
 
   String get _submissionButtonLabel {
-    if (widget.adminOnlyAfterSubmit) return saving ? 'Finalizing...' : 'Finalize Attendance';
+    if (widget.adminView) return saving ? 'Submitting...' : 'Submit Month for Review';
     final end = _nextSubmissionEnd;
     if (end == null) return 'Month Fully Submitted';
     if (saving) return 'Submitting...';
@@ -600,7 +611,8 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
                     child: const Text('Close'),
                   ),
                   const Spacer(),
-                  if (AppService.instance.isAdmin && submitted)
+                  if ((AppService.instance.isAdmin && submitted) ||
+                      AppService.instance.hasPortalPermission('branch_roster_manage'))
                     OutlinedButton.icon(
                       onPressed: saving
                           ? null
@@ -635,33 +647,16 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
                       icon: const Icon(Icons.save_outlined),
                       label: const Text('Save Draft'),
                     ),
+                  ],
+                  if (widget.showSubmitButton) ...[
                     const SizedBox(width: 10),
-                    if (widget.showSubmitButton)
-                      FilledButton.icon(
-                        onPressed: _canSubmitCheckpoint
-                            ? () => _saveAttendance(submit: true)
-                            : null,
-                        icon: saving
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(Icons.send),
-                        label: Text(_submissionButtonLabel),
-                      )
-                    else
-                      FilledButton.icon(
-                        onPressed: saving
-                            ? null
-                            : () => _saveAttendance(submit: false),
-                        icon: const Icon(Icons.save),
-                        label: const Text('Save Changes'),
-                      ),
-                  ] else
+                    FilledButton.icon(
+                      onPressed: _canSubmitCheckpoint ? () => _saveAttendance(submit: true) : null,
+                      icon: const Icon(Icons.send),
+                      label: Text(_submissionButtonLabel),
+                    ),
+                  ],
+                  if (!_canEdit && !widget.showSubmitButton)
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
@@ -672,7 +667,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
                         borderRadius: BorderRadius.zero,
                       ),
                       child: Text(
-                        submitted ? 'Submitted by Branch' : 'Not Submitted',
+                        submitted ? 'Submitted for review' : 'Draft',
                         style: TextStyle(
                           color: submitted
                               ? Colors.green.shade700
@@ -979,6 +974,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
     setState(() => printingAttendance = true);
 
     try {
+      await NeonApi.jsonRequest('/api/attendance-sheet/print-permission', method: 'GET');
       double? approvedOtAmount;
       double? lateDeductionAmount;
       double? unpaidDeductionAmount;
@@ -1128,6 +1124,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
       );
       if (approvedOtAmount == null) {
         final estimate = await AttendancePayrollService.previewEmployeePayroll(
+          normalOvertimeMultiplier: await AttendancePayrollService.loadNormalOvertimeMultiplier(widget.month),
           employee: {
             ...widget.employee,
             'employee_id': _employeeId(),
@@ -1187,10 +1184,12 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
 
     int? submissionEnd;
     if (submit) {
-      submissionEnd = widget.adminOnlyAfterSubmit ? daysInMonth : _nextSubmissionEnd;
+      submissionEnd = widget.adminView ? daysInMonth : _nextSubmissionEnd;
       if (submissionEnd == null) return;
-      final rosterReady = await _reviewDailyRoster(submissionEnd);
-      if (!rosterReady || !mounted) return;
+      if (widget.adminView) {
+        final rosterReady = await _reviewDailyRoster(submissionEnd);
+        if (!rosterReady || !mounted) return;
+      }
 
       final incompleteDays = <int>[
         for (var day = 1; day <= submissionEnd; day++)
@@ -1211,9 +1210,9 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
         builder: (dialogContext) => AlertDialog(
           icon: const Icon(Icons.lock_outline,
               color: Color(0xFF3155D9), size: 34),
-          title: Text(widget.adminOnlyAfterSubmit ? 'Finalize monthly attendance?' : 'Submit attendance for days 1-$submissionEnd?'),
+          title: Text(widget.adminView ? 'Submit monthly attendance for review?' : 'Submit attendance for days 1-$submissionEnd?'),
           content: Text(
-            'Are you sure you want to submit this attendance? Days 1-$submissionEnd will be locked and cannot be edited by the branch after submission.',
+            'Days 1-$submissionEnd will be sent for administrator review.',
           ),
           actions: [
             TextButton(
@@ -1223,7 +1222,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
             FilledButton.icon(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               icon: const Icon(Icons.lock),
-              label: const Text('Yes, Submit & Lock'),
+              label: const Text('Submit for review'),
             ),
           ],
         ),
@@ -1255,9 +1254,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
     try {
       for (var day = 1; day <= daysInMonth; day++) {
         if (submit && day > submissionEnd!) continue;
-        if (!widget.adminOnlyAfterSubmit && _submittedDays.contains(day)) {
-          continue;
-        }
+        if (!_canEditDay(day)) continue;
         final row = controllers[day - 1];
         var hasManualOtOverride = false;
 
@@ -1290,7 +1287,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
         }
 
         if (!row.hasData &&
-            !(widget.adminOnlyAfterSubmit &&
+            !(widget.adminView &&
                 (row.otAuthorized || row.isUnpaid || row.isPublicHoliday))) {
           continue;
         }
@@ -1416,7 +1413,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
         savedRows++;
       }
 
-      if (savedRows == 0) {
+      if (savedRows == 0 && !submit) {
         throw Exception(
           'Please enter attendance in at least one date row.',
         );
@@ -1435,13 +1432,15 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
         submitEnd = end.toIso8601String().substring(0, 10);
       }
 
-      // Persist all changed days, and submit them when requested, in one
-      // authenticated API call rather than one network round-trip per day.
-      await AppService.instance.saveNeonAttendanceRows(
-        attendanceRows,
-        submitStart: submitStart,
-        submitEnd: submitEnd,
-      );
+      if (attendanceRows.isEmpty && submitStart != null && submitEnd != null) {
+        await AppService.instance.submitNeonAttendance(
+          employeeId: employeeId, start: submitStart, end: submitEnd,
+        );
+      } else {
+        await AppService.instance.saveNeonAttendanceRows(
+          attendanceRows, submitStart: submitStart, submitEnd: submitEnd,
+        );
+      }
 
       if (submit) {
         _submittedDays.addAll(
@@ -1762,7 +1761,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
   // ADMIN PAYROLL OPTIONS
   // ==========================================================================
 
-  bool _isAdminView() => widget.adminOnlyAfterSubmit;
+  bool _isAdminView() => widget.adminView;
 
   String _directOtHoursText(int minutes) {
     final hours = minutes ~/ 60;

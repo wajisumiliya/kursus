@@ -173,12 +173,24 @@ export function claimsForRequest(req) {
   const role = String(req.user.role || '').toLowerCase();
   return { sub: String(req.user.username || req.auth.sub), role: 'authenticated', app_metadata: {
     ...metadata,
-    app_role: metadata.staff_scope === 'requests' ? 'request_admin' : role,
+    app_role: metadata.staff_scope === 'requests' ? 'request_admin' : role === 'superadmin' ? 'admin' : role,
+    actor_role: req.user.authorizationRole ?? role,
     employee_id: req.user.employeeId || req.user.employee_id || null,
     branch_id: req.user.branch_id || req.user.branchId || metadata.branch_id || null,
   } };
 }
 function sendError(res, error) {
+  const administrationRestriction = [
+    'Payroll generation is disabled', 'Payslip publishing is disabled',
+    'Approve the current payroll before publishing', 'Approved payroll must be reopened before editing',
+    'Approved payroll must be reopened before any removal', 'Approved attendance must be reopened before editing',
+    'Payroll overtime rule has changed. Reload and recalculate.',
+    'Recorded overtime multiplier must be retained',
+    'Choose an active destination branch', 'Apply a future transfer on its effective date',
+  ].includes(error.message);
+  if (administrationRestriction && ['42501', '23514'].includes(error.code)) {
+    return res.status(error.code === '42501' ? 403 : 409).json({code: error.code, message: error.message});
+  }
   const lockedPayroll = error.code === 'P0001' && [
     'Locked payroll cannot be reopened by an ordinary update',
     'Finalized, published or paid payroll requires an authorized adjustment; regeneration is blocked',
@@ -204,6 +216,7 @@ export function installDataApi(app, { pool, authenticate }) {
       if (!['GET', 'HEAD'].includes(req.method)) columns.delete('annual_leave_balance');
     }
     if (table === 'attendance' && !['GET','HEAD'].includes(req.method)) {
+      columns.delete('approval_status');
       // These evidence fields are populated by the database trigger, not clients.
       columns.delete('scheduled_shift_start');
       columns.delete('scheduled_shift_end');
@@ -237,6 +250,7 @@ export function installDataApi(app, { pool, authenticate }) {
       const table = req.params.table;
       if (!TABLES.has(table)) throw new DataApiError('Table is not available', 404);
       const readOnly = ['GET', 'HEAD'].includes(req.method);
+      if (!readOnly && table === 'branches') throw new DataApiError('Use branch management to change branches', 403);
       if (req.auth?.app_metadata?.is_reviewer) throw new DataApiError('Reviewer uses the synthetic preview API', 403);
       if (req.auth?.app_metadata?.staff_scope === 'attendance' && !['attendance','employees','branches','monthly_rosters','daily_rosters'].includes(table)) throw new DataApiError('Access denied', 403);
       if (req.auth?.app_metadata?.staff_scope === 'attendance' && !readOnly && table !== 'attendance') throw new DataApiError('Access denied', 403);

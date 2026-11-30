@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'firebase_options.dart';
 import 'neon_preview.dart';
 import 'screens/admin_dashboard.dart';
+import 'screens/administration_portal.dart';
 import 'screens/branch_dashboard.dart';
 import 'screens/employee_portal.dart';
 import 'screens/login_screen.dart';
@@ -14,6 +16,7 @@ import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  usePathUrlStrategy();
   // Independent Neon preview: never initialize the legacy Supabase client.
   if (const bool.fromEnvironment('NEON_PREVIEW', defaultValue: false)) {
     runApp(const NeonPreviewApp());
@@ -37,8 +40,12 @@ class AlBaikPayrollApp extends StatelessWidget {
 
   Widget _homePage() {
     final user = AppService.instance.currentUser;
+    if (user?.isSuperAdmin == true) return const AdministrationPortal();
     if (user?.isAdmin == true && user?.staffScope == 'requests') {
       return const RequestAdminDashboard();
+    }
+    if (user?.isAdmin == true && user?.adminAccess != null) {
+      return ScopedAdministrationPortal(access: user!.adminAccess!);
     }
     if (user?.isAdmin == true) return const AdminDashboard();
     if (user?.isBranch == true) return const BranchPortal();
@@ -138,7 +145,19 @@ class AlBaikPayrollApp extends StatelessWidget {
           ),
         ),
       ),
-      home: _homePage(),
+      onGenerateRoute: (_) {
+        final path = AppService.instance.currentUser?.portalPath ?? '/';
+        return MaterialPageRoute<void>(
+          settings: RouteSettings(name: path),
+          builder: (_) => _homePage(),
+        );
+      },
+      onGenerateInitialRoutes: (_) => [
+        MaterialPageRoute<void>(
+          settings: RouteSettings(name: AppService.instance.currentUser?.portalPath ?? '/'),
+          builder: (_) => _homePage(),
+        ),
+      ],
     );
   }
 }

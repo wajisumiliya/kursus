@@ -28,7 +28,8 @@ class AttendanceBatchPrintService {
       {required Map<String, dynamic> data,
       required List<String> employeeIds,
       required DateTime month,
-      required String branchName}) async {
+      required String branchName,
+      double normalOvertimeMultiplier = 1.5}) async {
     final employees = rows(data['employees']),
         attendance = rows(data['attendance']),
         salaries = rows(data['salaries']),
@@ -170,6 +171,7 @@ class AttendanceBatchPrintService {
       } else {
         if (salary == null) throw StateError('No salary defaults for $id.');
         final preview = await AttendancePayrollService.previewEmployeePayroll(
+          normalOvertimeMultiplier: normalOvertimeMultiplier,
             employee: employee,
             month: month,
             attendance: records,

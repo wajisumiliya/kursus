@@ -80,7 +80,7 @@ class PdfService {
     // zero hours for paid overtime.
     if (overtimeHours <= 0 && !isForeignEmployee && p.overtime > 0) {
       final hourlyOtRate = p.basicSalary > 0
-          ? (p.basicSalary / 26.0 / (requiredWorkMinutes / 60.0)) * 1.5
+          ? (p.basicSalary / 26.0 / (requiredWorkMinutes / 60.0)) * (p.overtimeMultiplierApplied ?? 1.5)
           : 0.0;
       if (hourlyOtRate > 0) overtimeHours = p.overtime / hourlyOtRate;
     }

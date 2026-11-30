@@ -2,7 +2,7 @@ import {withCanonicalBranchId} from './attendance-batch.js';
 
 export function installAttendanceRosterApi(app, {authenticate,pool}) {
 app.post("/api/attendance-sheet/rosters", authenticate, async (req, res) => {
-  const role = String(req.user?.role ?? "").toUpperCase();
+  const role = req.user?.role === "superadmin" ? "ADMIN" : String(req.user?.role ?? "").toUpperCase();
   if ((role === "ADMIN" && (req.auth?.app_metadata?.is_reviewer || req.auth?.app_metadata?.staff_scope === 'requests')) || !["ADMIN", "BRANCH"].includes(role)) return res.status(403).json({ok:false,message:"Access denied."});
   const rows = req.body?.rosters;
   if (!Array.isArray(rows) || !rows.length || rows.length > 31) return res.status(400).json({ok:false,message:"Invalid roster rows."});

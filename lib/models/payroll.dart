@@ -34,6 +34,7 @@ class PayrollRecord {
   final double elaunMakanan;
 
   final double overtime;
+  final double? overtimeMultiplierApplied;
   final double bonus;
   final double commission;
   final double otherEarnings;
@@ -101,6 +102,7 @@ class PayrollRecord {
     required this.elaunKerajinan,
     this.elaunMakanan = 0,
     this.overtime = 0,
+    this.overtimeMultiplierApplied,
     this.bonus = 0,
     this.commission = 0,
     this.otherEarnings = 0,
@@ -326,6 +328,7 @@ class PayrollRecord {
       elaunKerajinan: elaunKerajinan ?? this.elaunKerajinan,
       elaunMakanan: elaunMakanan ?? this.elaunMakanan,
       overtime: overtime ?? this.overtime,
+      overtimeMultiplierApplied: overtimeMultiplierApplied,
       bonus: bonus ?? this.bonus,
       commission: commission ?? this.commission,
       otherEarnings: otherEarnings ?? this.otherEarnings,
@@ -380,6 +383,7 @@ class PayrollRecord {
       'elaunKerajinan': elaunKerajinan,
       'elaunMakanan': elaunMakanan,
       'overtime': overtime,
+      if (overtimeMultiplierApplied != null) 'overtime_multiplier_applied': overtimeMultiplierApplied,
       'bonus': bonus,
       'commission': commission,
       'otherEarnings': otherEarnings,
@@ -456,6 +460,7 @@ class PayrollRecord {
         json['elaunMakanan'] ?? json['elaun_makanan'] ?? json['ELAUN MAKANAN'],
       ),
       overtime: _doubleValue(json['overtime']),
+      overtimeMultiplierApplied: double.tryParse('${json['overtime_multiplier_applied']}'),
       bonus: _doubleValue(json['bonus']),
       commission: _doubleValue(json['commission']),
       otherEarnings: _doubleValue(json['otherEarnings']),

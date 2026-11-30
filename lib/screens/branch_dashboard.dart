@@ -1,6 +1,7 @@
 import '../services/company_config.dart';
 // ignore_for_file: unused_element
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -12,9 +13,9 @@ import '../theme/daily_portal_theme.dart';
 import 'login_screen.dart';
 import 'supabase_service.dart';
 import 'attendance_dialog.dart';
+import '../services/neon_api.dart';
 import 'branch_ot_requests_page.dart';
 import 'leave_requests_approval_page.dart';
-import 'daily_report_page.dart';
 import '../widgets/app_reload_button.dart';
 import '../widgets/employee_photo.dart';
 import '../widgets/employee_profile_details.dart';
@@ -41,6 +42,32 @@ class _BranchPortalState extends State<BranchPortal>
   DailyPortalTheme get _portalTheme => DailyPortalTheme.today();
 
   int selectedPage = 0;
+  Timer? _permissionRefresh;
+
+  bool get _canViewDashboard => service.hasPortalPermission('branch_dashboard');
+  bool get _canRegisterEmployees => service.hasPortalPermission('branch_employee_register');
+  bool get _canEditEmployees => service.hasPortalPermission('branch_employee_edit');
+  bool get _canViewEmployees => service.hasPortalPermission('branch_employee_view') || _canEditEmployees;
+  bool get _canOpenEmployees => _canViewEmployees || _canRegisterEmployees;
+  bool get _canSubmitOvertime => service.hasPortalPermission('branch_overtime_submit');
+  bool get _canViewPayroll => service.hasPortalPermission('branch_payroll_view');
+  bool get _canViewPayslips => service.hasPortalPermission('branch_payslip_access');
+  bool get _canViewReports => service.hasPortalPermission('branch_report_access');
+  bool get _canSubmitLeave => service.hasPortalPermission('branch_leave_apply');
+  bool get _canReviewOvertime => service.hasPortalPermission('branch_overtime_approve');
+  bool get _canReviewLeave => service.hasPortalPermission('branch_leave_approve');
+  bool get _canViewAttendance => service.hasPortalPermission('branch_attendance_view');
+  bool get _canEditAttendance => service.hasPortalPermission('branch_attendance_entry') ||
+      service.hasPortalPermission('branch_attendance_edit');
+  bool get _canSubmitAttendance => service.hasPortalPermission('branch_attendance_submit');
+
+  Future<void> _refreshPermissions() async {
+    try {
+      await service.refreshPortalPermissions();
+    } catch (_) {
+      // The server independently checks permissions on every request.
+    }
+  }
 
   DateTime attendanceMonth = DateTime(
     DateTime.now().year,
@@ -72,10 +99,12 @@ class _BranchPortalState extends State<BranchPortal>
       vsync: this,
       duration: const Duration(milliseconds: 1400),
     )..repeat();
+    _permissionRefresh = Timer.periodic(const Duration(seconds: 30), (_) => _refreshPermissions());
   }
 
   @override
   void dispose() {
+    _permissionRefresh?.cancel();
     _celebrationController.dispose();
     _employeeSearchController.dispose();
     _attendanceSearchController.dispose();
@@ -347,25 +376,18 @@ class _BranchPortalState extends State<BranchPortal>
               Expanded(
                 child: ListView(
                   children: [
-                    _drawerItem(
-                      'Dashboard',
-                      Icons.dashboard_outlined,
-                      0,
-                    ),
-                    _drawerItem(
-                      'Attendance',
-                      Icons.fact_check_outlined,
-                      1,
-                    ),
-                    _drawerItem(
-                      'Employees',
-                      Icons.people_outline,
-                      2,
-                    ),
-                    _drawerItem('OT Requests', Icons.more_time_outlined, 3),
-                    _drawerItem(
-                        'Leave Requests', Icons.flight_takeoff_outlined, 4),
-                    _drawerItem('Daily Report', Icons.assignment_outlined, 5),
+                    if (_canViewDashboard)
+                      _drawerItem('Dashboard', Icons.dashboard_outlined, 0),
+                    if (_canViewAttendance)
+                      _drawerItem('Attendance', Icons.fact_check_outlined, 1),
+                    if (_canOpenEmployees) _drawerItem('Employees', Icons.groups_outlined, 2),
+                    if (_canReviewOvertime) _drawerItem('Overtime', Icons.more_time, 3),
+                    if (_canReviewLeave) _drawerItem('Leave', Icons.flight_takeoff, 4),
+                    if (_canSubmitOvertime) _drawerItem('Submit overtime', Icons.more_time, 6),
+                    if (_canSubmitLeave) _drawerItem('Submit leave', Icons.event_note, 7),
+                    if (_canViewPayroll) _drawerItem('Payroll', Icons.payments_outlined, 8),
+                    if (_canViewPayslips) _drawerItem('Payslips', Icons.receipt_long_outlined, 9),
+                    if (_canViewReports) _drawerItem('Attendance reports', Icons.bar_chart, 10),
                   ],
                 ),
               ),
@@ -411,12 +433,18 @@ class _BranchPortalState extends State<BranchPortal>
       profileIcon: Icons.storefront_rounded,
       profileImageAsset: (BranchBrand.of(branchDisplayName).logo.isEmpty ? 'assets/hasani_management.png' : BranchBrand.of(branchDisplayName).logo),
       items: [
-        item('Dashboard', Icons.grid_view_rounded, 0),
-        item('Attendance', Icons.event_available_rounded, 1),
-        item('Employees', Icons.groups_rounded, 2),
-        item('OT Requests', Icons.more_time_rounded, 3),
-        item('Leave Requests', Icons.flight_rounded, 4),
-        item('Daily Report', Icons.article_rounded, 5),
+        if (_canViewDashboard)
+          item('Dashboard', Icons.grid_view_rounded, 0),
+        if (_canViewAttendance)
+          item('Attendance', Icons.event_available_rounded, 1),
+        if (_canOpenEmployees) item('Employees', Icons.groups_outlined, 2),
+        if (_canReviewOvertime) item('Overtime', Icons.more_time, 3),
+        if (_canReviewLeave) item('Leave', Icons.flight_takeoff, 4),
+        if (_canSubmitOvertime) item('Submit overtime', Icons.more_time, 6),
+        if (_canSubmitLeave) item('Submit leave', Icons.event_note, 7),
+        if (_canViewPayroll) item('Payroll', Icons.payments_outlined, 8),
+        if (_canViewPayslips) item('Payslips', Icons.receipt_long_outlined, 9),
+        if (_canViewReports) item('Attendance reports', Icons.bar_chart, 10),
       ],
       onLogout: logout,
     );
@@ -844,34 +872,122 @@ class _BranchPortalState extends State<BranchPortal>
         return 'Leave Requests';
       case 5:
         return 'Daily Report';
+      case 6:
+        return 'Submit overtime';
+      case 7:
+        return 'Submit leave';
+      case 8:
+        return 'Payroll';
+      case 9:
+        return 'Payslips';
+      case 10:
+        return 'Attendance reports';
       default:
         return 'Dashboard';
     }
   }
 
+  Future<void> _submitBranchRequest({required bool leave}) async {
+    final fields = <String, String>{
+      'employee_id': 'Employee ID',
+      if (leave) ...{
+        'start_date': 'Start date (YYYY-MM-DD)',
+        'end_date': 'End date (YYYY-MM-DD)',
+      } else ...{
+        'overtime_date': 'Date (YYYY-MM-DD)',
+        'overtime_start': 'Start time (HH:MM)',
+        'overtime_end': 'End time (HH:MM)',
+      },
+      'reason': 'Reason',
+    };
+    final form = GlobalKey<FormState>();
+    final values = <String, String>{'leave_type': 'Unpaid Leave'};
+    var sending = false;
+    String? error;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(leave ? 'Submit leave request' : 'Submit overtime request'),
+          content: SingleChildScrollView(child: Form(
+            key: form,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (leave) DropdownButtonFormField<String>(
+                initialValue: values['leave_type'],
+                decoration: const InputDecoration(labelText: 'Leave type'),
+                items: [
+                  for (final type in ['Unpaid Leave', 'Emergency Leave', 'Replacement Leave'])
+                    DropdownMenuItem(value: type, child: Text(type)),
+                ],
+                onChanged: sending ? null : (value) => values['leave_type'] = value!,
+              ),
+              for (final field in fields.entries) TextFormField(
+                enabled: !sending,
+                decoration: InputDecoration(labelText: field.value),
+                validator: (value) => value?.trim().isNotEmpty == true ? null : 'Required',
+                onSaved: (value) => values[field.key] = value!.trim(),
+              ),
+              if (error != null) Text(error!),
+            ]),
+          )),
+          actions: [
+            TextButton(onPressed: sending ? null : () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+            FilledButton(onPressed: sending ? null : () async {
+              if (!form.currentState!.validate()) return;
+              form.currentState!.save();
+              update(() { sending = true; error = null; });
+              try {
+                final kind = leave ? 'leave' : 'overtime';
+                await NeonApi.jsonRequest('/api/branch-staff/$kind-requests', body: values);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(
+                  const SnackBar(content: Text('Request submitted for review.')),
+                );
+              } catch (failure) {
+                if (dialogContext.mounted) update(() { sending = false; error = '$failure'; });
+              }
+            }, child: Text(sending ? 'Submitting…' : 'Submit')),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _currentPage() {
-    switch (selectedPage) {
-      case 1:
-        return _attendancePage();
-      case 2:
-        return _employeesPage();
-      case 3:
-        return BranchOtRequestsPage(
-          branchId: branch?.branchId ?? branchId,
-          employeeIds: _visibleEmployeeIds,
-        );
-      case 4:
-        return LeaveRequestsApprovalPage.branch(
-          branchId: branch?.branchId ?? branchId,
-          employeeIds: _visibleEmployeeIds,
-        );
-      case 5:
-        return DailyReportPage.branch(
-          branchId: branch?.branchId ?? branchId,
-        );
-      default:
-        return _dashboardPage();
+    if (selectedPage == 8 && _canViewPayroll) {
+      return const _BranchMonthlyReport(key: ValueKey('payroll'), report: 'payroll', title: 'Branch payroll');
     }
+    if (selectedPage == 9 && _canViewPayslips) {
+      return const _BranchMonthlyReport(key: ValueKey('payslips'), report: 'payslips', title: 'Released payslips');
+    }
+    if (selectedPage == 10 && _canViewReports) {
+      return const _BranchMonthlyReport(key: ValueKey('attendance'), report: 'attendance', title: 'Attendance report');
+    }
+    if ((selectedPage == 6 && _canSubmitOvertime) || (selectedPage == 7 && _canSubmitLeave)) {
+      final leave = selectedPage == 7;
+      return Center(child: FilledButton(
+        onPressed: () => _submitBranchRequest(leave: leave),
+        child: Text(leave ? 'New leave request' : 'New overtime request'),
+      ));
+    }
+    if (selectedPage == 2 && _canOpenEmployees) {
+      if (_canViewEmployees) return _employeesPage();
+      return Center(child: FilledButton(
+        onPressed: _showAddBranchEmployee, child: const Text('Request Employee'),
+      ));
+    }
+    if (selectedPage == 3 && _canReviewOvertime) {
+      return BranchOtRequestsPage(branchId: branch?.branchId ?? branchId, employeeIds: _visibleEmployeeIds);
+    }
+    if (selectedPage == 4 && _canReviewLeave) {
+      return LeaveRequestsApprovalPage.branch(branchId: branch?.branchId ?? branchId, employeeIds: _visibleEmployeeIds);
+    }
+    if (_canViewAttendance && (selectedPage == 1 || !_canViewDashboard)) {
+      return _attendancePage();
+    }
+    if (_canViewDashboard) return _dashboardPage();
+    return const Center(child: Text('No branch modules are enabled for this account.'));
   }
 
   // ==========================================================================
@@ -908,7 +1024,7 @@ class _BranchPortalState extends State<BranchPortal>
               title: 'LITTLE PINGU',
               matchLoginScene: true),
           const SizedBox(height: 24),
-          _dashboardAttendanceRegister(),
+          if (_canViewAttendance) _dashboardAttendanceRegister(),
         ],
       ),
     );
@@ -2706,8 +2822,8 @@ class _BranchPortalState extends State<BranchPortal>
           employee: employee,
           month: attendanceMonth,
           branchId: branchId,
-          editable: true,
-          showSubmitButton: true,
+          editable: _canEditAttendance,
+          showSubmitButton: _canSubmitAttendance,
         );
       },
     );
@@ -2902,7 +3018,7 @@ class _BranchPortalState extends State<BranchPortal>
                     icon: const Icon(Icons.refresh),
                   ),
                   const SizedBox(width: 6),
-                  FilledButton.icon(
+                  if (_canRegisterEmployees) FilledButton.icon(
                     onPressed: _showAddBranchEmployee,
                     icon: const Icon(Icons.person_add_alt_1),
                     label: const Text('Request Employee'),
@@ -3048,7 +3164,7 @@ class _BranchPortalState extends State<BranchPortal>
                                         _showBranchEmployeeIdentity(employee),
                                     icon: const Icon(Icons.visibility_outlined),
                                   ),
-                                  IconButton(
+                                  if (_canEditEmployees) IconButton(
                                     tooltip: 'Edit employee',
                                     onPressed: () =>
                                         _showEditBranchEmployee(employee),
@@ -3268,7 +3384,6 @@ class _BranchPortalState extends State<BranchPortal>
         DateTime.now();
     var saving = false;
     String? error;
-    final resolvedBranchId = branch?.branchId ?? branchId;
 
     await showDialog<void>(
       context: context,
@@ -3312,11 +3427,12 @@ class _BranchPortalState extends State<BranchPortal>
                             fontSize: 15, fontWeight: FontWeight.w800)),
                   ),
                   const SizedBox(height: 10),
-                  _branchEmployeeField(name, 'Full Name *', enabled: !saving),
+                  if (!editing) _branchEmployeeField(name, 'Full Name *', enabled: !saving),
                   _branchEmployeeField(designation, 'Designation',
                       enabled: !saving),
                   _branchEmployeeField(department, 'Department *',
                       enabled: !saving),
+                  if (!editing) ...[
                   const SizedBox(height: 4),
                   const Align(
                     alignment: Alignment.centerLeft,
@@ -3360,6 +3476,7 @@ class _BranchPortalState extends State<BranchPortal>
                             }
                           },
                   ),
+                  ],
                   if (editing)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -3391,11 +3508,11 @@ class _BranchPortalState extends State<BranchPortal>
                       final employeeName = name.text.trim();
                       final employeeDepartment = department.text.trim();
                       if ((editing && id.isEmpty) ||
-                          employeeName.isEmpty ||
+                          (!editing && employeeName.isEmpty) ||
                           employeeDepartment.isEmpty) {
                         setDialogState(() {
                           error = editing
-                              ? 'Employee ID, full name and department are required.'
+                              ? 'Employee ID and department are required.'
                               : 'Full name and department are required.';
                         });
                         return;
@@ -3422,16 +3539,13 @@ class _BranchPortalState extends State<BranchPortal>
 
                       try {
                         if (editing) {
-                          await SupabaseService.updateEmployeeForBranch(
-                            employeeId: id,
-                            branchId: resolvedBranchId,
-                            changes: values,
+                          await NeonApi.jsonRequest(
+                            '/api/branch-staff/${Uri.encodeComponent(id)}',
+                            method: 'PATCH',
+                            body: {'department': employeeDepartment, 'designation': designation.text.trim()},
                           );
                         } else {
-                          await SupabaseService.submitEmployeeRequest(
-                            branchId: resolvedBranchId,
-                            employee: values,
-                          );
+                          await NeonApi.jsonRequest('/api/branch-staff/registration', body: values);
                         }
 
                         if (dialogContext.mounted) {
@@ -3950,4 +4064,69 @@ class _BranchPortalState extends State<BranchPortal>
       ),
     );
   }
+}
+
+
+class _BranchMonthlyReport extends StatefulWidget {
+  const _BranchMonthlyReport({super.key, required this.report, required this.title});
+
+  final String report;
+  final String title;
+
+  @override
+  State<_BranchMonthlyReport> createState() => _BranchMonthlyReportState();
+}
+
+class _BranchMonthlyReportState extends State<_BranchMonthlyReport> {
+  DateTime _month = DateTime.now();
+  late Future<Map<String, dynamic>> _data = _load();
+
+  Future<Map<String, dynamic>> _load() => NeonApi.jsonRequest(
+    '/api/branch-reports/${widget.report}?month=${DateFormat('yyyy-MM').format(_month)}',
+    method: 'GET',
+  );
+
+  Future<void> _pickMonth() async {
+    final selected = await showDatePicker(
+      context: context, initialDate: _month, firstDate: DateTime(2000),
+      lastDate: DateTime(2099, 12, 31), helpText: 'Choose a date in the report month',
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _month = selected;
+      _data = _load();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(24),
+    children: [
+      Text(widget.title, style: Theme.of(context).textTheme.headlineSmall),
+      Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
+        onPressed: _pickMonth, icon: const Icon(Icons.calendar_month),
+        label: Text(DateFormat('MMMM yyyy').format(_month)),
+      )),
+      FutureBuilder<Map<String, dynamic>>(
+        future: _data,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) return Text('${snapshot.error}');
+          final rows = (snapshot.data?['rows'] as List? ?? []).whereType<Map>();
+          if (rows.isEmpty) return const Text('No records for this month.');
+          return Column(children: [
+            for (final row in rows)
+              Card(child: ListTile(
+                title: Text('${row['employee_id']}'),
+                subtitle: Text(widget.report == 'attendance'
+                  ? "${row['status']} · ${row['days']} days · ${row['approved_days']} approved"
+                  : "${row['period']} · Basic RM ${row['basic_salary']} · Overtime RM ${row['overtime']}"),
+              )),
+          ]);
+        },
+      ),
+    ],
+  );
 }

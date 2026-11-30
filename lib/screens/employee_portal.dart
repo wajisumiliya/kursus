@@ -12,6 +12,7 @@ import '../models/payroll.dart';
 import '../services/app_service.dart';
 import '../screens/attendance_dialog.dart';
 import '../services/pdf_service.dart';
+import '../services/neon_api.dart';
 import 'employee_ot_request_page.dart';
 import 'employee_leave_request_page.dart';
 import 'login_screen.dart';
@@ -36,6 +37,63 @@ class EmployeePortal extends StatefulWidget {
 class _EmployeePortalState extends State<EmployeePortal>
     with SingleTickerProviderStateMixin {
   final AppService service = AppService.instance;
+
+  bool _allows(String key) => service.hasPortalPermission('employee_$key');
+
+  bool _tabAllowed(int index) {
+    switch (index) {
+      case 1:
+      case 7:
+        return _allows('payslip_view');
+      case 2:
+        return _allows('attendance_view');
+      case 3:
+        return _allows('leave_apply');
+      case 4:
+        return _allows('profile_view');
+      case 6:
+        return _allows('overtime_apply');
+      default:
+        return true;
+    }
+  }
+
+  Future<void> _editContact() async {
+    final current = employee;
+    if (current == null) return;
+    var phone = current.phone;
+    var address = current.address;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Edit contact details'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(initialValue: phone, maxLength: 40,
+                decoration: const InputDecoration(labelText: 'Phone'),
+                onChanged: (value) => phone = value),
+            TextFormField(initialValue: address, maxLength: 300,
+                decoration: const InputDecoration(labelText: 'Address'),
+                onChanged: (value) => address = value),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (saved != true || !mounted) return;
+    try {
+      await NeonApi.jsonRequest('/api/employee-self-service/contact',
+          method: 'PATCH', body: {'phone': phone, 'address': address});
+      await service.loadEmployeesFromSupabase();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$error')));
+    }
+  }
 
   int tab = 0;
   int? _selectedPayslipYear;
@@ -72,7 +130,15 @@ class _EmployeePortalState extends State<EmployeePortal>
     unawaited(_refreshPayroll());
     _notificationRefreshTimer = Timer.periodic(
       const Duration(seconds: 30),
-      (_) => _loadEmployeeNotifications(),
+      (_) async {
+        try {
+          await service.refreshPortalPermissions();
+          if (mounted) setState(() {});
+          await _loadEmployeeNotifications();
+        } catch (_) {
+          // Every protected API request still checks the current permission.
+        }
+      },
     );
   }
 
@@ -89,7 +155,7 @@ class _EmployeePortalState extends State<EmployeePortal>
   }
 
   Future<void> _refreshPayroll() async {
-    if (_payrollLoading || employeeId.isEmpty) return;
+    if (!_allows('payslip_view') || _payrollLoading || employeeId.isEmpty) return;
     if (mounted) setState(() => _payrollLoading = true);
     try {
       await service.loadCurrentEmployeePayrollFromSupabase(employeeId);
@@ -170,12 +236,13 @@ class _EmployeePortalState extends State<EmployeePortal>
   }
 
   void _selectTab(int value) {
+    if (!_tabAllowed(value)) return;
     setState(() => tab = value);
     if (value == 1) unawaited(_refreshPayroll());
   }
 
   Future<void> _loadEmployeeNotifications() async {
-    if (employeeId.isEmpty || _notificationsLoading) return;
+    if (!_allows('notifications') || employeeId.isEmpty || _notificationsLoading) return;
     _notificationsLoading = true;
     try {
       final rows = await SupabaseService.getEmployeeNotifications(employeeId);
@@ -657,12 +724,12 @@ class _EmployeePortalState extends State<EmployeePortal>
       profileIcon: Icons.badge_outlined,
       items: [
         item('Dashboard', Icons.dashboard_outlined, 0),
-        if (_isLocalEmployee) item('Leave', Icons.flight_takeoff_outlined, 3),
-        item('Attendance', Icons.calendar_month_outlined, 2),
-        item('OT Request', Icons.more_time_outlined, 6),
-        item('Payslip', Icons.receipt_long_outlined, 1),
-        item('EA Forms', Icons.description_outlined, 7),
-        item('Bank Information', Icons.account_balance_outlined, 4),
+        if (_isLocalEmployee && _tabAllowed(3)) item('Leave', Icons.flight_takeoff_outlined, 3),
+        if (_tabAllowed(2)) item('Attendance', Icons.calendar_month_outlined, 2),
+        if (_tabAllowed(6)) item('OT Request', Icons.more_time_outlined, 6),
+        if (_tabAllowed(1)) item('Payslip', Icons.receipt_long_outlined, 1),
+        if (_tabAllowed(7)) item('EA Forms', Icons.description_outlined, 7),
+        if (_tabAllowed(4)) item('Bank Information', Icons.account_balance_outlined, 4),
         item('Change Password', Icons.lock_outline, 5),
       ],
       onLogout: logout,
@@ -802,7 +869,7 @@ class _EmployeePortalState extends State<EmployeePortal>
             ),
           ),
           const SizedBox(width: 22),
-          _notificationButton(),
+          if (_allows('notifications')) _notificationButton(),
           _financialVisibilityButton(color: const Color(0xFF08255F)),
           const SizedBox(width: 8),
           const AppReloadButton(color: Color(0xFF08255F)),
@@ -850,8 +917,8 @@ class _EmployeePortalState extends State<EmployeePortal>
   Widget _mobile() {
     final dailyTheme = _dailyTheme;
     final narrowPhone = MediaQuery.sizeOf(context).width < 430;
-    final mobilePages =
-        _isLocalEmployee ? const [0, 1, 2, 6, 3] : const [0, 1, 2, 6];
+    final mobilePages = [0, 1, 2, 6, if (_isLocalEmployee) 3]
+        .where(_tabAllowed).toList();
     final selectedMobileIndex =
         mobilePages.contains(tab) ? mobilePages.indexOf(tab) : 0;
     return Scaffold(
@@ -864,7 +931,7 @@ class _EmployeePortalState extends State<EmployeePortal>
         ),
         title: Text(_mobileTitle()),
         actions: [
-          _notificationButton(color: Colors.white),
+          if (_allows('notifications')) _notificationButton(color: Colors.white),
           _financialVisibilityButton(),
           if (!narrowPhone) const AppReloadButton(color: Colors.white),
           if (!narrowPhone)
@@ -913,7 +980,7 @@ class _EmployeePortalState extends State<EmployeePortal>
         ),
         child: _page(),
       ),
-      bottomNavigationBar: Container(
+      bottomNavigationBar: mobilePages.length < 2 ? null : Container(
         decoration: const BoxDecoration(
           color: Color(0xFFF8FAFD),
           boxShadow: [
@@ -944,22 +1011,22 @@ class _EmployeePortalState extends State<EmployeePortal>
               selectedIcon: _mobileNavIcon(Icons.home_rounded, true),
               label: 'Home',
             ),
-            NavigationDestination(
+            if (_tabAllowed(1)) NavigationDestination(
               icon: _mobileNavIcon(Icons.receipt_long_outlined, false),
               selectedIcon: _mobileNavIcon(Icons.receipt_long_rounded, true),
               label: 'Payslips',
             ),
-            NavigationDestination(
+            if (_tabAllowed(2)) NavigationDestination(
               icon: _mobileNavIcon(Icons.calendar_month_outlined, false),
               selectedIcon: _mobileNavIcon(Icons.calendar_month_rounded, true),
               label: 'Attendance',
             ),
-            NavigationDestination(
+            if (_tabAllowed(6)) NavigationDestination(
               icon: _mobileNavIcon(Icons.more_time_outlined, false),
               selectedIcon: _mobileNavIcon(Icons.more_time_rounded, true),
               label: 'OT Request',
             ),
-            if (_isLocalEmployee)
+            if (_isLocalEmployee && _tabAllowed(3))
               NavigationDestination(
                 icon: _mobileNavIcon(Icons.flight_takeoff_outlined, false),
                 selectedIcon: _mobileNavIcon(
@@ -1081,9 +1148,19 @@ class _EmployeePortalState extends State<EmployeePortal>
   // =============================================================
 
   Widget _page() {
-    switch (tab) {
+    switch (_tabAllowed(tab) ? tab : 0) {
       case 0:
-        return _dashboard();
+        if (_allows('profile_view')) {
+          return Column(children: [
+            if (_allows('profile_edit'))
+              TextButton(onPressed: _editContact, child: const Text('Edit contact details')),
+            Expanded(child: _dashboard()),
+          ]);
+        }
+        return Center(child: _allows('profile_edit')
+            ? TextButton(onPressed: _editContact, child: const Text('Edit contact details'))
+            : const Text('Choose an available self-service module.'));
+
 
       case 1:
         return MediaQuery.sizeOf(context).width < 1024
@@ -3044,6 +3121,7 @@ class _EmployeePortalState extends State<EmployeePortal>
 
   Future<void> _pdf(PayrollRecord payroll) async {
     try {
+      await NeonApi.jsonRequest('/api/employee-self-service/payslip-download', method: 'GET');
       // Attendance refresh must not prevent viewing an already published
       // payslip when the attendance API is unavailable.
       try {

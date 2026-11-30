@@ -39,6 +39,7 @@ import '../services/payroll_calculation_service.dart';
 import '../services/pdf_service.dart';
 import '../services/notification_service.dart';
 import 'login_screen.dart';
+import 'administration_portal.dart';
 import 'late_report_page.dart';
 import 'dart:convert';
 import 'package:csv/csv.dart';
@@ -371,6 +372,21 @@ class _AdminDashboardState extends State<AdminDashboard>
     'Dec',
   ];
 
+  Set<String> _configurationDelegations = const {};
+
+  Future<void> _loadConfigurationDelegations() async {
+    if (service.currentUser?.staffScope != null || service.currentUser?.isReviewer == true) return;
+    try {
+      final result = await NeonApi.jsonRequest('/api/administration/capabilities', method: 'GET');
+      if (mounted) {
+        setState(() => _configurationDelegations =
+            Set<String>.of((result['delegations'] as List).whereType<String>()));
+      }
+    } catch (_) {
+      if (mounted) setState(() => _configurationDelegations = const {});
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -381,6 +397,7 @@ class _AdminDashboardState extends State<AdminDashboard>
     )..repeat();
     service.addListener(_refresh);
     _attendanceBranchesFuture = SupabaseService.getBranches();
+    _loadConfigurationDelegations();
   }
 
   @override
@@ -993,6 +1010,21 @@ class _AdminDashboardState extends State<AdminDashboard>
   // SIDEBAR
   // ===========================================================================
 
+  void _openAdministrationTool(String title, Widget page) {
+    final navigator = Navigator.of(context);
+    if (MediaQuery.sizeOf(context).width < 850) navigator.pop();
+    navigator.push(MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: page,
+      ),
+    )).then((_) {
+      if (!mounted) return;
+      setState(() => _attendanceBranchesFuture = SupabaseService.getBranches());
+      _loadConfigurationDelegations();
+    });
+  }
+
   Widget _sidebar() {
     PremiumPortalSidebarItem item(String label, IconData icon, int page) =>
         PremiumPortalSidebarItem(
@@ -1022,6 +1054,48 @@ class _AdminDashboardState extends State<AdminDashboard>
           : [
               item('Overview', Icons.grid_view_rounded, 0),
               item('Employees', Icons.groups_rounded, 1),
+              if (service.currentUser?.staffScope == null &&
+                  service.currentUser?.isReviewer != true) ...[
+                PremiumPortalSidebarItem(
+                  label: 'Branch Management',
+                  icon: Icons.business_outlined,
+                  selected: false,
+                  onTap: () => _openAdministrationTool('Branch Management', const BranchAdministrationPage()),
+                ),
+                PremiumPortalSidebarItem(
+                  label: 'Attendance Review',
+                  icon: Icons.fact_check_outlined,
+                  selected: false,
+                  onTap: () => _openAdministrationTool('Attendance Review', const AttendanceReviewPage()),
+                ),
+                PremiumPortalSidebarItem(
+                  label: 'Payroll Review',
+                  icon: Icons.verified_outlined,
+                  selected: false,
+                  onTap: () => _openAdministrationTool('Payroll Review', const PayrollReviewPage()),
+                ),
+              ],
+              if (_configurationDelegations.contains('access_settings'))
+                PremiumPortalSidebarItem(
+                  label: 'Login and Access Control',
+                  icon: Icons.lock_outline,
+                  selected: false,
+                  onTap: () => _openAdministrationTool('Login and Access Control', const AdministrationSettingsPage()),
+                ),
+              if (_configurationDelegations.contains('payroll_controls')) ...[
+                PremiumPortalSidebarItem(
+                  label: 'Payroll Controls',
+                  icon: Icons.tune_outlined,
+                  selected: false,
+                  onTap: () => _openAdministrationTool('Payroll Controls', const AdministrationSettingsPage(payroll: true)),
+                ),
+                PremiumPortalSidebarItem(
+                  label: 'Payroll Configuration',
+                  icon: Icons.calendar_month_outlined,
+                  selected: false,
+                  onTap: () => _openAdministrationTool('Payroll Configuration', const PayrollPolicyPage()),
+                ),
+              ],
               item('Attendance', Icons.event_available_rounded, 3),
               item('Payroll', Icons.account_balance_wallet_rounded, 2),
               if (service.currentUser?.isReviewer != true)
@@ -10185,7 +10259,8 @@ class _AdminDashboardState extends State<AdminDashboard>
       final data = await service.loadAttendanceBatchPrint(
           employeeIds: ids, branchId: branchId, month: month);
       final bytes = await AttendanceBatchPrintService.build(
-          data: data, employeeIds: ids, month: month, branchName: branchName);
+          data: data, employeeIds: ids, month: month, branchName: branchName,
+          normalOvertimeMultiplier: await AttendancePayrollService.loadNormalOvertimeMultiplier(month));
       if (!mounted) return;
       await Printing.layoutPdf(
           name:
@@ -10941,6 +11016,7 @@ class _AdminDashboardState extends State<AdminDashboard>
     required Map<String, List<Map<String, dynamic>>> grouped,
   }) async {
     try {
+      await NeonApi.jsonRequest('/api/attendance-sheet/print-permission', method: 'GET');
       final document = pw.Document();
       final dateLabel =
           DateFormat(_attendanceStatusMonthly ? 'MMMM yyyy' : 'dd MMMM yyyy')
@@ -11634,14 +11710,9 @@ class _AdminDashboardState extends State<AdminDashboard>
         month: selectedAttendanceMonth,
         branchId: branchId,
 
-        // Same attendance sheet as Branch Portal.
         editable: true,
-
-        // Admin can finalize attendance.
         showSubmitButton: true,
-
-        // Admin can enter and finalize attendance directly.
-        adminOnlyAfterSubmit: true,
+        adminView: true,
       ),
     ).then((_) {
       if (!mounted) return;

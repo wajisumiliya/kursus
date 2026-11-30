@@ -3,6 +3,7 @@ import '../screens/supabase_service.dart';
 import 'payroll_calculation_service.dart';
 import 'payroll_edit_update.dart';
 import 'app_service.dart';
+import 'neon_api.dart';
 
 /// ============================================================================
 /// ATTENDANCE PAYROLL SERVICE
@@ -177,6 +178,18 @@ class AttendancePayrollService {
   // GENERATE MONTHLY PAYROLL
   // ==========================================================================
 
+  static Future<double> loadNormalOvertimeMultiplier(DateTime month) async {
+    final period = "${month.year}-${month.month.toString().padLeft(2, '0')}";
+    final response = await NeonApi.jsonRequest(
+      '/api/payroll-rules/normal-overtime?month=$period', method: 'GET',
+    );
+    final factor = response['multiplier'];
+    if (factor is! num || !factor.isFinite || factor < 1.5 || factor > 5) {
+      throw StateError('The overtime rule could not be loaded.');
+    }
+    return factor.toDouble();
+  }
+
   static Future<PayrollGenerationResult> generateMonthlyPayroll({
     required DateTime month,
     required List<String> employeeIds,
@@ -203,6 +216,7 @@ class AttendancePayrollService {
       _getMonthlyRostersForEmployees(normalizedIds, periodMonth),
       AppService.instance
           .attendanceAllowanceDisqualifiedEmployees(periodMonth, normalizedIds),
+      loadNormalOvertimeMultiplier(periodMonth),
     ]);
     final employees = bulkData[0] as List<Map<String, dynamic>>;
     final salaryDefaults = bulkData[1] as List<Map<String, dynamic>>;
@@ -266,6 +280,7 @@ class AttendancePayrollService {
         final result = await _generateEmployeePayroll(
           employee: employee,
           month: periodMonth,
+          normalOvertimeMultiplier: bulkData[6] as double,
           overwriteExisting: overwriteExisting,
           preloadedSalaryDefault: salaryDefaultMap[employeeId],
           preloadedAttendance: attendanceByEmployee[employeeId] ?? const [],
@@ -316,10 +331,11 @@ class AttendancePayrollService {
     required Map<String, dynamic> employee,
     required DateTime month,
     bool overwriteExisting = true,
-  }) {
+  }) async {
     return _generateEmployeePayroll(
       employee: employee,
       month: month,
+      normalOvertimeMultiplier: await loadNormalOvertimeMultiplier(month),
       overwriteExisting: overwriteExisting,
     );
   }
@@ -332,6 +348,7 @@ class AttendancePayrollService {
     required List<Map<String, dynamic>> attendance,
     Map<String, dynamic>? salaryDefault,
     List<Map<String, dynamic>>? rosterRows,
+    double normalOvertimeMultiplier = 1.5,
   }) async {
     final employeeId = _normalizeId(employee['employee_id']);
     final branchId = _text(employee['branch_id'] ?? employee['branch']).trim();
@@ -348,6 +365,7 @@ class AttendancePayrollService {
     return _generateEmployeePayroll(
       employee: employee,
       month: month,
+      normalOvertimeMultiplier: normalOvertimeMultiplier,
       overwriteExisting: true,
       preloadedSalaryDefault: salary,
       preloadedAttendance: attendance,
@@ -411,6 +429,7 @@ class AttendancePayrollService {
   static Future<PayrollGenerationItem> _generateEmployeePayroll({
     required Map<String, dynamic> employee,
     required DateTime month,
+    required double normalOvertimeMultiplier,
     required bool overwriteExisting,
     Map<String, dynamic>? preloadedSalaryDefault,
     List<Map<String, dynamic>>? preloadedAttendance,
@@ -710,7 +729,7 @@ class AttendancePayrollService {
           final rateHours =
               dailyRequiredHours > 0 ? dailyRequiredHours : requiredWorkHours;
           final dailyOtRate =
-              rateHours > 0 ? (basicSalary / 26.0 / rateHours) * 1.5 : 0.0;
+              rateHours > 0 ? (basicSalary / 26.0 / rateHours) * normalOvertimeMultiplier : 0.0;
           final dailyOtAmount = otHours * dailyOtRate;
           if (PayrollCalculationService.isPayableOvertimeAmount(
             dailyOtAmount,
@@ -881,6 +900,7 @@ class AttendancePayrollService {
 
       // Attendance / earnings
       'overtime': overtimeAmount,
+      'overtime_multiplier_applied': normalOvertimeMultiplier,
       'bonus': 0,
       'commission': 0,
       'other_earnings': 0,

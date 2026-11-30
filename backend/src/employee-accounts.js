@@ -52,12 +52,13 @@ export async function provisionEmployeeAccount(pool, { employeeId, email, isActi
   } finally {client.release();}
 }
 
-export async function saveAccountPassword(pool, username, passwordHash, { firstLoginOnly=false }={}) {
+export async function saveAccountPassword(pool, username, passwordHash, { firstLoginOnly=false, expectedHash }={}) {
   const result=await pool.query(`UPDATE public.app_user SET "passwordHash"=$1,
     must_change_password=FALSE,first_login=FALSE,password_changed_at=NOW(),updated_at=NOW(),
     "otpHash"=NULL,"otpExpiresAt"=NULL,"otpAttempts"=0,"otpLastSentAt"=NULL,"otpVerifiedAt"=NULL
     WHERE username=$2 AND (NOT $3::boolean OR must_change_password=TRUE)
-    RETURNING *`,[passwordHash,username,firstLoginOnly]);
+      AND (NOT $4::boolean OR "passwordHash" IS NOT DISTINCT FROM $5)
+    RETURNING *`,[passwordHash,username,firstLoginOnly,expectedHash !== undefined,expectedHash ?? null]);
   return normalizeAccount(result.rows[0]);
 }
 

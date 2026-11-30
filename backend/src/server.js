@@ -1,3 +1,5 @@
+import {adminOperationalScope, adminScopedRouteAllowed, administrationTransaction, branchPermissions, branchRouteAllowed, operationalRouteEnabled, employeePermissions, employeeRouteAllowed, createLoginSession, portalEnabled, sessionIsActive, submitAttendance, writeAdministrationAudit} from './administration.js';
+import {registerAdministrationRoutes} from './administration-routes.js';
 import {installEmployeeWelfareApi} from './employee-welfare.js';
 import { productionOrigin } from "./production-origin.js";
 import {CompanyDatabaseError, verifyCompanyDatabase} from './company-database.js';
@@ -58,7 +60,7 @@ import {
 // CONFIGURATION
 // ============================================================
 
-const PORT = Number(process.env.PORT || 5101);
+const PORT = Number(process.env.PORT || 5102);
 const isProduction = process.env.NODE_ENV === "production";
 if (!Number.isInteger(PORT) || PORT < (isProduction ? 1 : 0) || PORT > 65535) {
   console.error("FATAL: PORT must be a valid TCP port.");
@@ -70,37 +72,6 @@ const JWT_SECRET = String(
 ).trim();
 
 const ACCESS_TOKEN_SECRET = JWT_SECRET;
-
-const DATA_API_JWT_PRIVATE_KEY = String(
-  process.env.DATA_API_JWT_PRIVATE_KEY || "",
-).replace(/\\n/g, "\n").trim();
-
-const DATA_API_JWT_KEY_ID = String(
-  process.env.DATA_API_JWT_KEY_ID || "albaik-neon-data-api",
-).trim();
-
-const DATA_API_JWT_ISSUER = String(
-  process.env.DATA_API_JWT_ISSUER || "http://127.0.0.1:5101",
-).trim().replace(/\/+$/, "");
-
-let dataApiJwtPrivateKey = null;
-let dataApiJwtPublicJwk = null;
-
-if (DATA_API_JWT_PRIVATE_KEY) {
-  try {
-    dataApiJwtPrivateKey = crypto.createPrivateKey(DATA_API_JWT_PRIVATE_KEY);
-    const publicKey = crypto.createPublicKey(dataApiJwtPrivateKey);
-    dataApiJwtPublicJwk = {
-      ...publicKey.export({ format: "jwk" }),
-      alg: "RS256",
-      use: "sig",
-      kid: DATA_API_JWT_KEY_ID,
-    };
-  } catch (error) {
-    console.error("FATAL: DATA_API_JWT_PRIVATE_KEY is invalid.");
-    process.exit(1);
-  }
-}
 
 const JWT_EXPIRES_IN =
   process.env.JWT_EXPIRES_IN || "8h";
@@ -190,7 +161,7 @@ app.use(helmet());
 const configuredOrigins = (process.env.FRONTEND_URL || "").split(",")
   .map((origin) => origin.trim()).filter(Boolean);
 const localOrigins = [
-  "http://127.0.0.1:5101", "http://localhost:3000", "http://localhost:5000",
+  "http://127.0.0.1:5101", "http://127.0.0.1:8082", "http://localhost:8082", "http://localhost:3000", "http://localhost:5000",
   "http://localhost:3001", "http://127.0.0.1:3001", "http://127.0.0.1:8081",
 ];
 let allowedOrigins;
@@ -235,6 +206,16 @@ const pool = new Pool({
 
   connectionTimeoutMillis: 10000,
 });
+app.use('/api', async (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  try {
+    await verifyCompanyDatabase(pool);
+    next();
+  } catch {
+    res.status(503).json({message: 'KURSUS database verification failed.'});
+  }
+});
+
 
 
 
@@ -420,6 +401,7 @@ function isPlayReviewer(user) {
 function createAccessToken(
   user,
   staffScope = null,
+  sessionId,
 ) {
   const login = String(user.username || user.email || "").trim().toUpperCase();
   const appRole = staffScope === "requests"
@@ -445,6 +427,7 @@ function createAccessToken(
         null,
 
       type: "access",
+      sid: sessionId,
     },
 
     ACCESS_TOKEN_SECRET,
@@ -458,43 +441,6 @@ function createAccessToken(
 
       audience:
         "authenticated",
-    },
-  );
-}
-
-function createDataApiAccessToken(
-  user,
-  staffScope = null,
-) {
-  if (!dataApiJwtPrivateKey) return null;
-
-  const login = String(user.username || user.email || "").trim().toUpperCase();
-  const appRole = staffScope === "requests"
-    ? "request_admin"
-    : String(user.role || "employee").trim().toLowerCase();
-
-  return jwt.sign(
-    {
-      sub: String(user.id ?? user.username ?? user.email),
-      role: "authenticated",
-      app_metadata: {
-        app_role: appRole,
-        branch_id: user.branch_id || user.branchId || (String(user.role).toLowerCase() === 'branch' ? user.username : null),
-        employee_id: user.employeeId || null,
-        is_frn: login.endsWith("FRN"),
-        is_reviewer: isPlayReviewer(user),
-        staff_scope: staffScope,
-      },
-      employeeId: user.employeeId || null,
-      type: "data-access",
-    },
-    dataApiJwtPrivateKey,
-    {
-      algorithm: "RS256",
-      keyid: DATA_API_JWT_KEY_ID,
-      expiresIn: JWT_EXPIRES_IN,
-      issuer: DATA_API_JWT_ISSUER,
-      audience: "authenticated",
     },
   );
 }
@@ -533,6 +479,10 @@ function createOtpVerificationToken(
   );
 }
 
+function credentialVersion(hash) {
+  return crypto.createHmac('sha256', JWT_SECRET).update(String(hash ?? '')).digest('hex');
+}
+
 function createFirstLoginPasswordToken(
   user,
 ) {
@@ -541,6 +491,7 @@ function createFirstLoginPasswordToken(
       sub: String(user.id),
       employeeId: user.employeeId || null,
       type: "first-login-password",
+      credential: credentialVersion(user.passwordHash),
       nonce: generateRandomToken(16),
     },
     JWT_SECRET,
@@ -592,6 +543,7 @@ function verifyOtpVerificationToken(
 
 const requestAdminRoutes = new Set([
   "GET /api/auth/me",
+  "POST /api/auth/logout",
   "GET /api/daily-reports",
   "POST /api/daily-reports/review",
   "GET /api/leave-requests",
@@ -681,6 +633,14 @@ async function authenticate(
       });
     }
 
+    if (user.username !== payload.sub || user.mustChangePassword ||
+        !await sessionIsActive(pool, user, payload.sid)) {
+      return res.status(401).json({message: "Session has ended."});
+    }
+    if (!(req.method === 'POST' && req.path === '/api/auth/logout') && !await portalEnabled(pool, user)) {
+      return res.status(403).json({message: "This portal is disabled."});
+    }
+
     if (payload.app_metadata?.staff_scope === "requests" &&
         (String(user.role).toLowerCase() !== "admin" ||
           !requestAdminRoutes.has(`${req.method} ${req.path.toLowerCase().replace(/\/$/, "")}`))) {
@@ -693,11 +653,32 @@ async function authenticate(
     const tokenBranchId = String(payload.app_metadata?.branch_id ?? "").trim();
     req.user = {
       ...user,
-      branchId: tokenBranchId || user.branchId || user.branch_id || null,
+      branchId: user.branchId || user.branch_id || tokenBranchId || null,
     };
 
     req.auth = payload;
+    if (user.role === 'admin') {
+      req.adminScope = await adminOperationalScope(pool, user.username);
+      if (req.adminScope && !adminScopedRouteAllowed(req)) {
+        return res.status(403).json({message: "This operation is outside your assigned permissions."});
+      }
+    }
+    if (user.role === 'branch') {
+      req.permissions = await branchPermissions(pool, req.user);
+      if (!branchRouteAllowed(req, req.permissions)) {
+        return res.status(403).json({message: "Branch permission required."});
+      }
+    }
 
+    if (user.role === 'employee') {
+      req.permissions = await employeePermissions(pool);
+      if (!employeeRouteAllowed(req, req.permissions)) {
+        return res.status(403).json({message: "Employee permission required."});
+      }
+    }
+    if (!await operationalRouteEnabled(pool, req)) {
+      return res.status(403).json({message: "Operation disabled in KURSUS module controls."});
+    }
     next();
   } catch {
     return res.status(401).json({
@@ -712,6 +693,20 @@ async function authenticate(
 // ADMIN AUTHORIZATION
 // ============================================================
 
+function operationalRole(user) {
+  const role = String(user?.role ?? "").trim().toUpperCase();
+  return role === "SUPERADMIN" ? "ADMIN" : role;
+}
+
+function authenticateOperational(req, res, next) {
+  return authenticate(req, res, () => {
+    if (req.user.role === 'superadmin') {
+      req.user = {...req.user, role: 'admin', authorizationRole: 'superadmin'};
+    }
+    next();
+  });
+}
+
 function requireAdmin(
   req,
   res,
@@ -719,9 +714,7 @@ function requireAdmin(
 ) {
   if (
     !req.user ||
-    String(
-      req.user.role,
-    ).toUpperCase() !==
+    operationalRole(req.user) !==
       "ADMIN"
   ) {
     return res.status(403).json({
@@ -754,9 +747,7 @@ function requireEmployeeAccess(
     );
 
   const role =
-    String(
-      req.user.role,
-    ).toUpperCase();
+    operationalRole(req.user);
 
   // Admin can access any employee.
   if (role === "ADMIN") {
@@ -833,6 +824,7 @@ async function publicAppUser(
 ) {
   const role = String(user.role ?? "").trim().toLowerCase();
   const reviewer = isPlayReviewer(user);
+  const permissions = role === 'employee' ? await employeePermissions(pool) : null;
   let employee = null;
 
   if (user.employeeId && !reviewer) {
@@ -863,12 +855,14 @@ async function publicAppUser(
     isActive: user.isActive === true,
     firstLogin: user.mustChangePassword === true || user.must_change_password === true,
     mustChangePassword: user.mustChangePassword === true || user.must_change_password === true,
-    employee,
+    employee: permissions && !permissions.has('employee_profile_view') ? null : employee,
     isAdmin: role === "admin",
     isBranch: role === "branch",
     isEmployee: role === "employee",
     isReviewer: reviewer,
     staffScope,
+    permissions: role === 'branch' ? [...await branchPermissions(pool, user)] : [...(permissions ?? [])],
+    adminScope: role === 'admin' ? await adminOperationalScope(pool, user.username) : null,
   };
 }
 
@@ -940,15 +934,6 @@ app.get(
     });
   },
 );
-
-// Public verification keys used by the Neon Data API. The private signing key
-// never leaves the backend environment.
-app.get("/.well-known/jwks.json", (req, res) => {
-  res.set("Cache-Control", "public, max-age=300");
-  res.json({
-    keys: dataApiJwtPublicJwk ? [dataApiJwtPublicJwk] : [],
-  });
-});
 
 // ============================================================
 // HEALTH
@@ -1038,33 +1023,10 @@ app.post(
       const adminAlias = scopedAdminLogin || requestAdminLogin;
       const user = adminAlias ? await findPrimaryAdminUser() : await findAppUser(username);
 
-      // Generic response prevents account enumeration.
-      if (!user) {
-        return res.status(401).json({
-          ok: false,
-          message:
-            "Invalid username or password.",
-        });
-      }
-
-      if (
-        user.isActive !== true
-      ) {
-        return res.status(401).json({
-          ok: false,
-          message:
-            "Invalid username or password.",
-        });
-      }
-
-      const matches = await verifyPassword(password, user.passwordHash);
-
-      if (!matches) {
-        return res.status(401).json({
-          ok: false,
-          message:
-            "Invalid username or password.",
-        });
+      const matches = user?.isActive === true && await verifyPassword(password, user.passwordHash);
+      if (!matches || !await portalEnabled(pool, user)) {
+        await writeAdministrationAudit(pool, user ?? null, 'login_failed');
+        return res.status(401).json({ok: false, message: "Invalid username or password."});
       }
 
       const safeUser =
@@ -1107,16 +1069,9 @@ app.post(
         });
       }
 
-      const accessToken =
-        createAccessToken(
-          user,
-          staffScope,
-        );
-      const dataAccessToken =
-        createDataApiAccessToken(
-          user,
-          staffScope,
-        );
+      const sessionId = await createLoginSession(pool, user);
+      if (!sessionId) return res.status(401).json({message: "Account changed. Sign in again."});
+      const accessToken = createAccessToken(user, staffScope, sessionId);
 
       return res.json({
         ok: true,
@@ -1132,7 +1087,6 @@ app.post(
 
         accessToken,
 
-        ...(dataAccessToken ? { dataAccessToken } : {}),
 
         tokenType:
           "Bearer",
@@ -1168,10 +1122,10 @@ app.post(
       const currentPassword = String(req.body?.currentPassword ?? "");
       const newPassword = String(req.body?.newPassword ?? "");
 
-      if (newPassword.length < 8 || newPassword.length > 128) {
+      if (newPassword.length < (req.user.role === "superadmin" ? 16 : 8) || Buffer.byteLength(newPassword) > 72) {
         return res.status(400).json({
           ok: false,
-          message: "Password must contain between 8 and 128 characters.",
+          message: "Use at least 8 characters (16 for Super Admin) and at most 72 bytes.",
         });
       }
 
@@ -1195,7 +1149,8 @@ app.post(
       }
 
       const passwordHash = await bcrypt.hash(newPassword, 12);
-      await saveAccountPassword(pool, req.user.username, passwordHash);
+      const updated = await saveAccountPassword(pool, req.user.username, passwordHash, {expectedHash: req.user.passwordHash});
+      if (!updated) return res.status(409).json({message: "Account changed. Sign in again."});
 
       return res.json({ok: true, message: "Password updated successfully."});
     } catch (error) {
@@ -1384,14 +1339,9 @@ app.get(
       const loginAliases = { local: "adminloc", foreign: "adminfrn", requests: "abrequests" };
       const safeUser = await publicAppUser(req.user, staffScope, loginAliases[staffScope] ?? null);
 
-      const dataAccessToken = createDataApiAccessToken(
-        req.user,
-        req.auth?.app_metadata?.staff_scope ?? null,
-      );
       res.set("Cache-Control", "no-store");
       res.json({
         ok: true,
-        ...(dataAccessToken ? { dataAccessToken } : {}),
         user:
           safeUser,
       });
@@ -1753,7 +1703,7 @@ app.get(
   authenticate,
   async (req, res) => {
     try {
-      const role = String(req.user?.role ?? "").toUpperCase();
+      const role = operationalRole(req.user);
       if (role !== "ADMIN" && role !== "BRANCH") {
         return res.status(403).json({ ok: false, message: "Administrator or branch access required." });
       }
@@ -1795,17 +1745,17 @@ app.get(
 // Branch selector data comes from Neon, never Supabase. Exclude credentials.
 app.get("/api/branches", authenticate, async (req, res) => {
   try {
-    const role = String(req.user?.role ?? "").toUpperCase();
-    if (!["ADMIN", "BRANCH", "EMPLOYEE"].includes(role)) {
+    const role = operationalRole(req.user);
+    if (!["ADMIN", "SUPERADMIN", "BRANCH", "EMPLOYEE"].includes(role)) {
       return res.status(403).json({ ok: false, message: "Access denied." });
     }
     const params = [];
-    let where = "";
+    let where = "WHERE is_active";
     if (role === "BRANCH") {
       const branchId = String(req.user.branchId ?? req.user.branch_id ?? "").trim();
       if (!branchId) return res.status(403).json({ ok: false, message: "Branch access denied." });
       params.push(branchId);
-      where = "WHERE LOWER(TRIM(id)) = LOWER(TRIM($1))";
+      where = "WHERE is_active AND LOWER(TRIM(id)) = LOWER(TRIM($1))";
     } else if (role === "EMPLOYEE") {
       return res.status(403).json({ ok: false, message: "Access denied." });
     }
@@ -1822,20 +1772,20 @@ app.get("/api/branches", authenticate, async (req, res) => {
   }
 });
 
-installLateReportApi(app, { authenticate, pool });
-installAttendanceStatusReportApi(app, { authenticate, pool });
-installApprovedOtReportApi(app, { authenticate, pool });
-installIncrementReportApi(app, { authenticate, pool });
-installAttendancePrintContextApi(app, { authenticate, pool });
-installAttendanceRosterApi(app, { authenticate, pool });
-installEmployeeAttendanceMonthApi(app, { authenticate, pool });
-installAttendanceBatchPrintApi(app, { authenticate, pool });
-installEmployeeEditorApi(app, { authenticate, pool });
+installLateReportApi(app, { pool, authenticate: authenticateOperational });
+installAttendanceStatusReportApi(app, { pool, authenticate: authenticateOperational });
+installApprovedOtReportApi(app, { pool, authenticate: authenticateOperational });
+installIncrementReportApi(app, { pool, authenticate: authenticateOperational });
+installAttendancePrintContextApi(app, { pool, authenticate: authenticateOperational });
+installAttendanceRosterApi(app, { pool, authenticate: authenticateOperational });
+installEmployeeAttendanceMonthApi(app, { pool, authenticate: authenticateOperational });
+installAttendanceBatchPrintApi(app, { pool, authenticate: authenticateOperational });
+installEmployeeEditorApi(app, { pool, authenticate: authenticateOperational });
 
 // Neon attendance-sheet dependencies: read only within the authenticated scope.
 app.get("/api/attendance-sheet/dependencies", authenticate, async (req, res) => {
   try {
-    const role = String(req.user?.role ?? "").toUpperCase();
+    const role = operationalRole(req.user);
     if (!["ADMIN", "BRANCH", "EMPLOYEE"].includes(role)) return res.status(403).json({ok:false,message:"Access denied."});
     const employeeId = String(req.query.employee_id ?? "").trim();
     const year = Number(req.query.year);
@@ -1857,12 +1807,13 @@ app.get("/api/attendance-sheet/dependencies", authenticate, async (req, res) => 
       return res.status(403).json({ok:false,message:"Access denied."});
     }
     const start = `${year}-${String(month).padStart(2,"0")}-01`;
-    const [salary, monthly, daily] = await Promise.all([
+    const [salary, monthly, daily, lock] = await Promise.all([
       pool.query("SELECT eis_applicable, epf_category, address FROM public.employee_salary_defaults WHERE employee_id = $1 LIMIT 1", [employeeId]),
       pool.query("SELECT to_jsonb(r) AS data FROM public.monthly_rosters r WHERE r.employee_id = $1 AND LOWER(TRIM(r.branch_id)) = LOWER(TRIM($2)) AND r.roster_year = $3 AND r.roster_month = $4 ORDER BY r.week_number", [employeeId,employeeBranch,year,month]),
-      pool.query("SELECT to_jsonb(r) AS data FROM public.daily_rosters r WHERE r.employee_id = $1 AND LOWER(TRIM(r.branch_id)) = LOWER(TRIM($2)) AND r.roster_date >= $3::date AND r.roster_date < ($3::date + INTERVAL '1 month') ORDER BY r.roster_date", [employeeId,employeeBranch,start])
+      pool.query("SELECT to_jsonb(r) AS data FROM public.daily_rosters r WHERE r.employee_id = $1 AND LOWER(TRIM(r.branch_id)) = LOWER(TRIM($2)) AND r.roster_date >= $3::date AND r.roster_date < ($3::date + INTERVAL '1 month') ORDER BY r.roster_date", [employeeId,employeeBranch,start]),
+      pool.query("SELECT enabled FROM app_private.administration_settings WHERE key='attendance_lock_after_approval'")
     ]);
-    return res.json({ok:true,salary:salary.rows[0] ?? null,monthly_rosters:monthly.rows.map(r=>r.data),daily_rosters:daily.rows.map(r=>r.data)});
+    return res.json({ok:true,lock_after_approval:lock.rows[0]?.enabled !== false,salary:role === 'BRANCH' && salary.rows[0] ? {...salary.rows[0], address: undefined} : salary.rows[0] ?? null,monthly_rosters:monthly.rows.map(r=>r.data),daily_rosters:daily.rows.map(r=>r.data)});
   } catch (error) {
     console.error("ATTENDANCE DEPENDENCIES ERROR:");
     return genericError(res,503);
@@ -1872,9 +1823,14 @@ app.get("/api/attendance-sheet/dependencies", authenticate, async (req, res) => 
 // All attendance writes are authenticated and scoped on the server.
 // Never trust a branch or submission identity supplied by the client.
 
+function branchAttendanceFields(row) {
+  const {ot_authorized, approved_ot_minutes, ot_manual_override, ...attendance} = row;
+  return attendance;
+}
+
 app.post("/api/attendance-sheet/save", authenticate, async (req,res) => {
-  const role = String(req.user?.role ?? "").toUpperCase();
-  if (!["ADMIN","BRANCH"].includes(role)) return res.status(403).json({ok:false,message:"Access denied."});
+  const role = operationalRole(req.user);
+  if (!["ADMIN","SUPERADMIN","BRANCH"].includes(role)) return res.status(403).json({ok:false,message:"Access denied."});
   const row = req.body?.attendance;
   if (!row || typeof row !== "object" || Array.isArray(row)) return res.status(400).json({ok:false,message:"Invalid attendance row."});
   const employeeId = String(row.employee_id ?? "").trim();
@@ -1883,23 +1839,27 @@ app.post("/api/attendance-sheet/save", authenticate, async (req,res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const employee = await client.query("SELECT branch_id FROM public.employees WHERE employee_id=$1 LIMIT 1",[employeeId]);
+    const employee = await client.query("SELECT branch_id FROM public.employees WHERE employee_id=$1 FOR UPDATE",[employeeId]);
     if (!employee.rows.length) {await client.query("ROLLBACK");return res.status(404).json({ok:false,message:"Employee not found."});}
     const branchId = String(employee.rows[0].branch_id ?? "").trim();
     if (role === "BRANCH" && branchId.toLowerCase() !== String(req.user.branchId ?? req.user.branch_id ?? "").trim().toLowerCase()) {
       await client.query("ROLLBACK");return res.status(403).json({ok:false,message:"Branch access denied."});
     }
-    const trustedRow = withCanonicalBranchId(row, branchId);
-    const existing = await client.query("SELECT is_submitted FROM public.attendance WHERE employee_id=$1 AND attendance_date=$2::date FOR UPDATE",[employeeId,date]);
+    const trustedRow = withCanonicalBranchId(role === "BRANCH" ? branchAttendanceFields(row) : row, branchId);
+    const existing = await client.query("SELECT branch_id, is_submitted FROM public.attendance WHERE employee_id=$1 AND attendance_date=$2::date FOR UPDATE",[employeeId,date]);
     if (role === "BRANCH" && existing.rows.some(r=>r.is_submitted)) {
       await client.query("ROLLBACK");return res.status(409).json({ok:false,message:"Submitted attendance is locked."});
+    }
+    if (role === "BRANCH" && (existing.rows.some(r => r.branch_id !== branchId) ||
+        !req.permissions.has(existing.rowCount ? 'branch_attendance_edit' : 'branch_attendance_entry'))) {
+      await client.query("ROLLBACK");return res.status(403).json({message:"Attendance permission required."});
     }
     const allowed = ["id","employee_id","branch_id","attendance_date","check_in","check_out","status","morning_in","morning_out","afternoon_in","afternoon_out","evening_in","evening_out","overtime_in","overtime_out","work_minutes","break_minutes","net_working_minutes","net_working_duration","work_duration","break_duration","overtime_minutes","overtime_duration","ot_requested","ot_authorized","approved_ot_minutes","ot_manual_override","is_unpaid","is_public_holiday"];
     const fields = allowed.filter(k=>Object.hasOwn(trustedRow,k));
     const values = fields.map(k=>trustedRow[k]);
     const updates = fields.filter(k=>!["id","employee_id","branch_id","attendance_date"].includes(k)).map(k=>k+"=EXCLUDED."+k).join(",");
     if (!updates) {await client.query("ROLLBACK");return res.status(400).json({ok:false,message:"No attendance fields."});}
-    if (role === "BRANCH" && ["ot_authorized","approved_ot_minutes","ot_manual_override"].some(k=>row[k] != null && row[k] !== false)) {
+    if (role === "BRANCH" && ["ot_authorized","approved_ot_minutes","ot_manual_override"].some(k=>row[k] != null && row[k] !== false && row[k] !== 0)) {
       await client.query("ROLLBACK");return res.status(403).json({ok:false,message:"Admin OT approval required."});
     }
     const result = await client.query("INSERT INTO public.attendance ("+fields.join(",")+") VALUES ("+fields.map((_,i)=>"$"+(i+1)).join(",")+") ON CONFLICT (employee_id,attendance_date) DO UPDATE SET "+updates+" RETURNING to_jsonb(attendance.*) AS data",values);
@@ -1907,6 +1867,8 @@ app.post("/api/attendance-sheet/save", authenticate, async (req,res) => {
     return res.json({ok:true,attendance:result.rows[0]?.data});
   } catch(error) {
     await client.query("ROLLBACK").catch(()=>{});
+    if (error.code === "42501") return res.status(403).json({message: "Attendance change disabled in KURSUS module controls."});
+    if (error.code === "23514") return res.status(409).json({message: "Attendance change conflicts with an active database rule."});
     console.error("NEON ATTENDANCE WRITE ERROR:");
     return genericError(res,503);
   } finally {client.release();}
@@ -1915,8 +1877,8 @@ app.post("/api/attendance-sheet/save", authenticate, async (req,res) => {
 // Save one employee's changed attendance days in a single request/transaction.
 // If a submit range is included, saving and locking are atomic.
 app.post("/api/attendance-sheet/save-batch", authenticate, async (req, res) => {
-  const role = String(req.user?.role ?? "").toUpperCase();
-  if (!["ADMIN", "BRANCH"].includes(role)) return res.status(403).json({ok:false,message:"Access denied."});
+  const role = operationalRole(req.user);
+  if (!["ADMIN", "SUPERADMIN", "BRANCH"].includes(role)) return res.status(403).json({ok:false,message:"Access denied."});
   const rows = req.body?.attendance_rows;
   if (!Array.isArray(rows) || !rows.length || rows.length > 31 ||
       rows.some(row => !row || typeof row !== "object" || Array.isArray(row))) {
@@ -1955,8 +1917,12 @@ app.post("/api/attendance-sheet/save-batch", authenticate, async (req, res) => {
     return res.status(400).json({ok:false,message:"Invalid submission range."});
   }
 
+  if (isSubmitting && role === "BRANCH" && !req.permissions.has("branch_attendance_submit")) {
+    return res.status(403).json({message: "Attendance submission permission required."});
+  }
+
   if (role === "BRANCH" && rows.some(row =>
-    ["ot_authorized","approved_ot_minutes","ot_manual_override"].some(key => row[key] != null && row[key] !== false))) {
+    ["ot_authorized","approved_ot_minutes","ot_manual_override"].some(key => row[key] != null && row[key] !== false && row[key] !== 0))) {
     return res.status(403).json({ok:false,message:"Admin OT approval required."});
   }
 
@@ -1964,7 +1930,7 @@ app.post("/api/attendance-sheet/save-batch", authenticate, async (req, res) => {
   try {
     await client.query("BEGIN");
     const employee = await client.query(
-      "SELECT branch_id FROM public.employees WHERE employee_id=$1 LIMIT 1", [employeeId]);
+      "SELECT branch_id FROM public.employees WHERE employee_id=$1 FOR UPDATE", [employeeId]);
     if (!employee.rows.length) {
       await client.query("ROLLBACK");
       return res.status(404).json({ok:false,message:"Employee not found."});
@@ -1975,51 +1941,69 @@ app.post("/api/attendance-sheet/save-batch", authenticate, async (req, res) => {
       await client.query("ROLLBACK");
       return res.status(403).json({ok:false,message:"Branch access denied."});
     }
-    const trustedRows = rows.map(row => withCanonicalBranchId(row, branchId));
+    const trustedRows = rows.map(row => withCanonicalBranchId(role === "BRANCH" ? branchAttendanceFields(row) : row, branchId));
 
     const existing = await client.query(
-      "SELECT is_submitted FROM public.attendance WHERE employee_id=$1 AND attendance_date=ANY($2::date[]) FOR UPDATE",
+      "SELECT branch_id, attendance_date::text, is_submitted FROM public.attendance WHERE employee_id=$1 AND attendance_date=ANY($2::date[]) FOR UPDATE",
       [employeeId, [...dates]]);
     if (role === "BRANCH" && existing.rows.some(row => row.is_submitted)) {
       await client.query("ROLLBACK");
       return res.status(409).json({ok:false,message:"Submitted attendance is locked."});
     }
 
+    const existingDates = new Set(existing.rows.map(row => row.attendance_date));
+    if (role === "BRANCH" && (existing.rows.some(row => row.branch_id !== branchId) ||
+        [...dates].some(date => !req.permissions.has(existingDates.has(date) ? 'branch_attendance_edit' : 'branch_attendance_entry')))) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({message:"Attendance permission required."});
+    }
+
     for (const upsert of buildAttendanceUpserts(trustedRows)) {
       await client.query(upsert.sql, upsert.values);
     }
     if (isSubmitting) {
-      await client.query(
-        "UPDATE public.attendance a SET is_submitted=true,submitted_at=NOW(),submitted_by=$5 FROM public.employees e WHERE a.employee_id=$1 AND a.employee_id=e.employee_id AND LOWER(TRIM(e.branch_id))=LOWER(TRIM($2)) AND a.attendance_date >= $3::date AND a.attendance_date < $4::date AND COALESCE(a.is_submitted,false)=false",
-        [employeeId, branchId, submitStart, submitEnd, role.toLowerCase()]);
+      await submitAttendance(client, req.user, {employeeId, branch: branchId, start: submitStart, end: submitEnd});
     }
     await client.query("COMMIT");
     return res.json({ok:true,saved:rows.length,submitted:isSubmitting});
   } catch(error) {
     await client.query("ROLLBACK").catch(()=>{});
+    if (error.code === "42501") return res.status(403).json({message: "Attendance change disabled in KURSUS module controls."});
+    if (error.code === "23514") return res.status(409).json({message: "Attendance change conflicts with an active database rule."});
     console.error("NEON ATTENDANCE BATCH ERROR:");
     return genericError(res,503);
   } finally {client.release();}
 });
 
-app.post("/api/attendance-sheet/submit", authenticate, async (req,res) => {
-  if (String(req.user?.role ?? "").toUpperCase() !== "BRANCH") return res.status(403).json({ok:false,message:"Branch access required."});
-  const employeeId = String(req.body?.employee_id ?? "").trim();
-  const start = String(req.body?.start ?? "");
-  const end = String(req.body?.end ?? "");
-  if (!employeeId || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start >= end) return res.status(400).json({ok:false,message:"Invalid submission range."});
+app.post("/api/attendance-sheet/submit", authenticate, async (req, res) => {
+  const role = req.user.role;
+  if (!['admin', 'superadmin', 'branch'].includes(role)) return res.status(403).json({message: 'Access denied.'});
+  const {employee_id: employeeId, start, end} = req.body ?? {};
+  if (typeof employeeId !== 'string' || !employeeId.trim() ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start >= end) {
+    return res.status(400).json({message: 'Invalid submission range.'});
+  }
   try {
-    const branch = String(req.user.branchId ?? req.user.branch_id ?? "").trim();
-    const result = await pool.query("UPDATE public.attendance a SET is_submitted=true,submitted_at=NOW(),submitted_by='branch' FROM public.employees e WHERE a.employee_id=$1 AND a.employee_id=e.employee_id AND LOWER(TRIM(e.branch_id))=LOWER(TRIM($2)) AND a.attendance_date >= $3::date AND a.attendance_date < $4::date AND COALESCE(a.is_submitted,false)=false RETURNING a.id",[employeeId,branch,start,end]);
-    return res.json({ok:true,updated:result.rowCount});
-  } catch(error) {console.error("NEON ATTENDANCE SUBMIT ERROR:");return genericError(res,503);}
+    const updated = await administrationTransaction(pool, async client => {
+      const {rows} = await client.query('SELECT branch_id FROM public.employees WHERE employee_id=$1 FOR UPDATE', [employeeId]);
+      const branch = rows[0]?.branch_id;
+      if (!branch || (role === 'branch' && branch.toLowerCase() !== String(req.user.branchId ?? '').toLowerCase())) return null;
+      return submitAttendance(client, req.user, {employeeId, branch, start, end});
+    });
+    if (updated == null) return res.status(404).json({message: 'Employee is unavailable.'});
+    return res.json({ok: true, updated});
+  } catch (error) {
+    if (error.code === '22008') return res.status(400).json({message: 'Invalid submission date.'});
+    if (error.code === '23514') return res.status(409).json({message: 'Approved attendance is locked.'});
+    return genericError(res, 503);
+  }
 });
 
 // Neon attendance listing with JWT-based role and branch scope.
 app.get("/api/attendance", authenticate, async (req, res) => {
   try {
-    const role = String(req.user?.role ?? "").toUpperCase();
-    if (role !== "ADMIN" && role !== "BRANCH" && role !== "EMPLOYEE") {
+    const role = operationalRole(req.user);
+    if (!["ADMIN", "SUPERADMIN", "BRANCH", "EMPLOYEE"].includes(role)) {
       return res.status(403).json({ ok: false, message: "Access denied." });
     }
     const date = String(req.query.date ?? "").trim();
@@ -2083,7 +2067,7 @@ const dailyReportPinLimiter = rateLimit({
 });
 
 function dailyReportPinBranch(req, res) {
-  if (String(req.user?.role ?? "").toUpperCase() !== "BRANCH") {
+  if (operationalRole(req.user) !== "BRANCH") {
     res.status(403).json({ ok: false, message: "Branch access required." });
     return null;
   }
@@ -2218,7 +2202,7 @@ app.post("/api/daily-reports/pin/change", dailyReportPinLimiter, authenticate, a
 
 app.post("/api/daily-reports", authenticate, async (req, res) => {
   try {
-    if (String(req.user?.role ?? "").toUpperCase() !== "BRANCH") {
+    if (operationalRole(req.user) !== "BRANCH") {
       return res.status(403).json({ ok: false, message: "Branch access required." });
     }
     const branch = String(req.user.branchId ?? req.user.branch_id ?? "").trim();
@@ -2251,7 +2235,7 @@ app.post("/api/daily-reports", authenticate, async (req, res) => {
 // HQ review is restricted to administrators.
 app.post("/api/daily-reports/review", authenticate, async (req, res) => {
   try {
-    if (String(req.user?.role ?? "").toUpperCase() !== "ADMIN") {
+    if (operationalRole(req.user) !== "ADMIN") {
       return res.status(403).json({ ok: false, message: "Administrator access required." });
     }
     const id = String(req.body?.id ?? "").trim();
@@ -2275,7 +2259,7 @@ app.post("/api/daily-reports/review", authenticate, async (req, res) => {
 
 app.get("/api/daily-reports", authenticate, async (req, res) => {
   try {
-    const role = String(req.user?.role ?? "").toUpperCase();
+    const role = operationalRole(req.user);
     const date = req.query.date == null ? "" : String(req.query.date);
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return res.status(400).json({ ok: false, message: "Invalid report date." });
@@ -2310,7 +2294,7 @@ app.get("/api/daily-reports", authenticate, async (req, res) => {
 // Authenticated branch OT review, with conditional state transition and branch scope.
 app.post("/api/ot-requests/branch-review", authenticate, async (req, res) => {
   try {
-    if (String(req.user?.role ?? "").toUpperCase() !== "BRANCH") {
+    if (operationalRole(req.user) !== "BRANCH") {
       return res.status(403).json({ ok: false, message: "Branch access required." });
     }
     const branch = String(req.user.branchId ?? req.user.branch_id ?? "").trim();
@@ -2321,7 +2305,8 @@ app.post("/api/ot-requests/branch-review", authenticate, async (req, res) => {
         typeof approve !== "boolean" || (approve && (!name || name.length > 200))) {
       return res.status(400).json({ ok: false, message: "Valid branch, request and decision required." });
     }
-    const result = await pool.query(
+    const result = await administrationTransaction(pool, async client => {
+      const update = await client.query(
       `UPDATE public.overtime_requests
        SET status = $3,
            branch_approved_at = CASE WHEN $4 THEN NOW() ELSE NULL END,
@@ -2332,6 +2317,11 @@ app.post("/api/ot-requests/branch-review", authenticate, async (req, res) => {
        RETURNING id, status`,
       [id, branch, approve ? "pending_admin" : "rejected", approve, name],
     );
+      if (update.rowCount) await writeAdministrationAudit(client, req.user, 'branch_overtime_review', {
+        branch, previous: {id, status: 'pending_branch'}, value: update.rows[0],
+      });
+      return update;
+    });
     if (!result.rowCount) return res.status(409).json({ ok: false, message: "Request not found, already reviewed or out of branch scope." });
     return res.json({ ok: true, request: result.rows[0] });
   } catch (error) {
@@ -2343,7 +2333,7 @@ app.post("/api/ot-requests/branch-review", authenticate, async (req, res) => {
 // Role-scoped overtime listing through Neon.
 app.get("/api/ot-requests", authenticate, async (req, res) => {
   try {
-    const role = String(req.user?.role ?? "").toUpperCase();
+    const role = operationalRole(req.user);
     const params = [];
     let scope = "";
     if (role === "BRANCH") {
@@ -2374,7 +2364,7 @@ app.get("/api/ot-requests", authenticate, async (req, res) => {
 // Server-authorized leave approvals. Conditional status update prevents double review.
 app.post("/api/leave-requests/review", authenticate, async (req, res) => {
   try {
-    const role = String(req.user?.role ?? "").toUpperCase();
+    const role = operationalRole(req.user);
     const id = String(req.body?.requestId ?? "").trim();
     const approve = req.body?.approve;
     const remarks = String(req.body?.remarks ?? "").trim();
@@ -2387,8 +2377,9 @@ app.post("/api/leave-requests/review", authenticate, async (req, res) => {
     }
     const params = [id];
     let sql;
+    let branch = null;
     if (role === "BRANCH") {
-      const branch = String(req.user.branchId ?? req.user.branch_id ?? "").trim();
+      branch = String(req.user.branchId ?? req.user.branch_id ?? "").trim();
       if (!branch || !approverName || approverName.length > 200) {
         return res.status(400).json({ ok: false, message: "Branch and approver name required." });
       }
@@ -2410,7 +2401,14 @@ app.post("/api/leave-requests/review", authenticate, async (req, res) => {
         WHERE id::text = $1 AND status = 'pending_admin'
         RETURNING id, status`;
     }
-    const result = await pool.query(sql, params);
+    const result = await administrationTransaction(pool, async client => {
+      const update = await client.query(sql, params);
+      if (update.rowCount) await writeAdministrationAudit(client, req.user, 'leave_review', {
+        branch, reason: remarks, previous: {id, status: role === "BRANCH" ? "pending_branch" : "pending_admin"},
+        value: update.rows[0],
+      });
+      return update;
+    });
     if (!result.rowCount) return res.status(409).json({ ok: false, message: "Request not found, out of scope, or already reviewed." });
     return res.json({ ok: true, request: result.rows[0] });
   } catch (error) {
@@ -2422,7 +2420,7 @@ app.post("/api/leave-requests/review", authenticate, async (req, res) => {
 // Authenticated leave request listing. Approval mutations remain on the legacy path.
 app.get("/api/leave-requests", authenticate, async (req, res) => {
   try {
-    const role = String(req.user?.role ?? "").toUpperCase();
+    const role = operationalRole(req.user);
     const params = [];
     let scope = "";
     if (role === "BRANCH") {
@@ -2457,7 +2455,7 @@ app.get("/api/ea-forms", authenticate, async (req, res) => {
     if (!Number.isInteger(year) || year < 2000 || year > 2100) {
       return res.status(400).json({ ok: false, message: "Invalid tax year." });
     }
-    const role = String(req.user?.role ?? "").toUpperCase();
+    const role = operationalRole(req.user);
     const params = [year];
     let scope = "";
     if (role === "EMPLOYEE") {
@@ -2485,7 +2483,7 @@ app.get(
   authenticate,
   async (req, res) => {
     try {
-      const role = String(req.user?.role ?? "").toUpperCase();
+      const role = operationalRole(req.user);
       const params = [];
       let where = "";
       if (role === "EMPLOYEE") {
@@ -2497,7 +2495,7 @@ app.get(
         const branchId = String(req.user.branchId ?? req.user.branch_id ?? "").trim();
         if (!branchId) return res.status(403).json({ ok: false, message: "Branch scope is missing." });
         params.push(branchId);
-        where = "WHERE e.branch_id = $1 OR e.payroll_branch_id = $1";
+        where = "WHERE lower(trim(e.branch_id)) = lower(trim($1))";
       } else if (role !== "ADMIN") {
         return res.status(403).json({ ok: false, message: "Access denied." });
       }
@@ -2506,10 +2504,16 @@ app.get(
           ? `SELECT to_jsonb(e) || jsonb_build_object('_salary_defaults', to_jsonb(d)) AS data
              FROM public.employees AS e LEFT JOIN public.employee_salary_defaults d ON d.employee_id=e.employee_id
              ${where} ORDER BY e.employee_id ASC`
-          : `SELECT to_jsonb(e) AS data FROM public.employees AS e ${where} ORDER BY e.employee_id ASC`,
+          : role === 'BRANCH'
+            ? `SELECT to_jsonb(e) - ARRAY['new_ic_no','bank_code','bank_account','epf_no','socso_no','address','email','phone','birthday'] AS data
+               FROM public.employees AS e ${where} ORDER BY e.employee_id ASC`
+            : `SELECT to_jsonb(e) AS data FROM public.employees AS e ${where} ORDER BY e.employee_id ASC`,
         params,
       );
-      const employees = result.rows.map((row) => employeeLeaveView(row.data, role));
+      const employees = result.rows.map(({data}) =>
+        role === 'EMPLOYEE' && !req.permissions.has('employee_profile_view')
+          ? {employee_id: data.employee_id, name: data.name, branch_id: data.branch_id, is_active: data.is_active}
+          : employeeLeaveView(data, role));
       return res.json({ ok: true, count: employees.length, employees });
     } catch (error) {
       console.error("EMPLOYEE LIST ERROR:");
@@ -2524,7 +2528,7 @@ app.get(
   async (req, res) => {
     try {
       const employeeId = normalizeEmployeeId(req.params.employeeId);
-      const role = String(req.user?.role ?? "").toUpperCase();
+      const role = operationalRole(req.user);
       if (!isValidEmployeeId(employeeId)) return res.status(400).json({ ok: false, message: "Invalid employee ID." });
       if (role === "EMPLOYEE" && normalizeEmployeeId(req.user.employeeId ?? req.user.employee_id) !== employeeId) {
         return res.status(403).json({ ok: false, message: "Not authorized." });
@@ -2563,7 +2567,7 @@ app.get(
         return res.status(400).json({ ok: false, message: "Invalid payroll year or month." });
       }
       const params = [employeeId];
-      const conditions = ["UPPER(TRIM(p.employee_id)) = $1", "p.is_published = TRUE"];
+      const conditions = ["UPPER(TRIM(p.employee_id)) = $1", "p.is_published = TRUE", "(p.release_at IS NULL OR p.release_at <= now())"];
       if (year != null) { params.push(year); conditions.push(`EXTRACT(YEAR FROM p.period) = $${params.length}`); }
       if (month != null) { params.push(month); conditions.push(`EXTRACT(MONTH FROM p.period) = $${params.length}`); }
       const employeeResult = await pool.query(
@@ -2577,7 +2581,7 @@ app.get(
         params,
       );
       const payroll = result.rows.map((row) => row.data);
-      return res.json({ ok: true, employee, count: payroll.length, payroll });
+      return res.json({ ok: true, employee: req.user.role === "employee" && !req.permissions.has("employee_profile_view") ? null : employee, count: payroll.length, payroll });
     } catch (error) {
       console.error("EMPLOYEE PAYROLL ERROR:");
       return genericError(res, 503);
@@ -2603,13 +2607,14 @@ app.get(
         `SELECT to_jsonb(p) AS data, to_jsonb(e) AS employee_data
          FROM public.payroll p LEFT JOIN public.employees e ON e.employee_id = p.employee_id
          WHERE UPPER(TRIM(p.employee_id)) = $1 AND p.is_published = TRUE
+           AND (p.release_at IS NULL OR p.release_at <= now())
            AND EXTRACT(YEAR FROM p.period) = $2 AND EXTRACT(MONTH FROM p.period) = $3
          ORDER BY p.period DESC LIMIT 1`,
         [employeeId, year, month],
       );
       const row = result.rows[0];
       if (!row) return res.status(404).json({ ok: false, message: "Payslip not found." });
-      return res.json({ ok: true, payroll: { ...row.data, employee: employeeLeaveView(row.employee_data ?? null, req.user?.role) } });
+      return res.json({ ok: true, payroll: { ...row.data, employee: req.user.role === "employee" && !req.permissions.has("employee_profile_view") ? null : employeeLeaveView(row.employee_data ?? null, req.user?.role) } });
     } catch (error) {
       console.error("PAYSLIP ERROR:");
       return genericError(res, 503);
@@ -3828,8 +3833,8 @@ app.post(
       if (
         newPassword.length <
           8 ||
-        newPassword.length >
-          128
+        Buffer.byteLength(newPassword) >
+          72
       ) {
         return res.status(400).json({
           ok: false,
@@ -3881,6 +3886,11 @@ app.post(
           message:
             "Invalid verification session.",
         });
+      }
+
+      if (!await portalEnabled(pool, user) ||
+          (isFirstLoginPassword && session.credential !== credentialVersion(user.passwordHash))) {
+        return res.status(403).json({message: "Invalid verification session."});
       }
 
       if (
@@ -3943,7 +3953,7 @@ app.post(
           12,
         );
 
-      const updatedUser = await saveAccountPassword(pool, user.username, passwordHash, {firstLoginOnly:true});
+      const updatedUser = await saveAccountPassword(pool, user.username, passwordHash, {firstLoginOnly: true, expectedHash: user.passwordHash});
       if (!updatedUser) {
         return res.status(403).json({ok:false,message:'Password setup session has already been used.'});
       }
@@ -3953,14 +3963,12 @@ app.post(
           updatedUser,
         );
 
-      const accessToken =
-        createAccessToken(
-          updatedUser,
-        );
-      const dataAccessToken =
-        createDataApiAccessToken(
-          updatedUser,
-        );
+      if (!await portalEnabled(pool, updatedUser)) {
+        return res.status(403).json({message: "This portal is disabled."});
+      }
+      const sessionId = await createLoginSession(pool, updatedUser);
+      if (!sessionId) return res.status(401).json({message: "Account changed. Sign in again."});
+      const accessToken = createAccessToken(updatedUser, null, sessionId);
 
       return res.json({
         ok: true,
@@ -3976,7 +3984,6 @@ app.post(
 
         accessToken,
 
-        ...(dataAccessToken ? { dataAccessToken } : {}),
 
         tokenType:
           "Bearer",
@@ -4213,7 +4220,7 @@ app.post(
 // employee rows to the browser, as they contain identity/payroll data.
 app.get("/api/neon/preview/employees", authenticate, async (req, res) => {
   try {
-    const role = String(req.user?.role ?? "").trim().toUpperCase();
+    const role = operationalRole(req.user);
     const employeeId = normalizeEmployeeId(req.user?.employeeId);
     const branchId = String(req.user?.branch_id ?? req.user?.branchId ?? "").trim();
     const params = [];
@@ -4256,19 +4263,20 @@ app.get("/api/neon/preview/employees", authenticate, async (req, res) => {
   }
 });
 
+registerAdministrationRoutes(app, pool, authenticate);
 installDataApi(app, { pool, authenticate });
-installNotificationApi(app, { pool, authenticate });
-installSalaryReportApi(app, { pool, authenticate });
-installEmployeeWelfareApi(app, { pool, authenticate });
-installSalaryReportAssignmentsApi(app, { pool, authenticate });
-installSalaryReportTemporaryApi(app, { pool, authenticate });
-installPenguinPetApi(app, { pool, authenticate });
+installNotificationApi(app, { pool, authenticate: authenticateOperational });
+installSalaryReportApi(app, { pool, authenticate: authenticateOperational });
+installEmployeeWelfareApi(app, { pool, authenticate: authenticateOperational });
+installSalaryReportAssignmentsApi(app, { pool, authenticate: authenticateOperational });
+installSalaryReportTemporaryApi(app, { pool, authenticate: authenticateOperational });
+installPenguinPetApi(app, { pool, authenticate: authenticateOperational });
 installMysteryEggApi(app, { pool });
 
 app.get('/api/admin/users', authenticate, requireAdmin, async (req,res) => {
   try {
     if (['attendance','requests'].includes(req.auth?.app_metadata?.staff_scope) || req.auth?.app_metadata?.is_reviewer) return res.status(403).json({ok:false,message:'Access denied.'});
-    const result=await pool.query('SELECT username,role,branch_id,employee_id,display_name,is_active FROM public.app_user ORDER BY username');
+    const result=await pool.query("SELECT username,role,branch_id,employee_id,display_name,is_active FROM public.app_user WHERE role<>'superadmin' ORDER BY username");
     res.json({ok:true,users:result.rows});
   } catch { res.status(503).json({ok:false,message:'Unable to load application accounts.'}); }
 });
@@ -4277,13 +4285,13 @@ app.delete('/api/admin/employees/:employeeId/account', authenticate, requireAdmi
     if (['attendance','requests'].includes(req.auth?.app_metadata?.staff_scope) || req.auth?.app_metadata?.is_reviewer) return res.status(403).json({ok:false,message:'Access denied.'});
     const visible=await withDatabaseIdentity(pool,claimsForRequest(req),(client)=>client.query('SELECT employee_id FROM public.employees WHERE employee_id=$1',[req.params.employeeId]));
     if(!visible.rowCount) return res.status(403).json({ok:false,message:'Access denied.'});
-    await pool.query('DELETE FROM public.app_user WHERE employee_id=$1',[req.params.employeeId]);
+    await pool.query("DELETE FROM public.app_user WHERE employee_id=$1 AND role='employee'",[req.params.employeeId]);
     res.json({ok:true});
   } catch { res.status(503).json({ok:false,message:'Unable to remove employee account.'}); }
 });
 
 // Photos use the same authenticated Neon identity as employee records.
-installNeonPhotoApi(app, { pool, authenticate });
+installNeonPhotoApi(app, { pool, authenticate: authenticateOperational });
 
 // ============================================================
 // 404
@@ -4375,7 +4383,12 @@ let server;
 async function startServer() {
   await testDatabase();
   await verifyCompanyDatabase(pool);
-  await ensureApplicationSchema(pool);
+  const administrationSchema = await pool.query("SELECT version FROM app_private.schema_migrations WHERE version='20261130_overtime_multiplier_v1'");
+  if (!administrationSchema.rowCount) {
+    console.error("Run npm run db:migrate-administration against the verified KURSUS database before starting.");
+    process.exit(1);
+  }
+  if (!isProduction) await ensureApplicationSchema(pool);
   startPayslipReleaseWorker(pool);
   startBirthdayWishWorker(pool);
   startAnniversaryWishWorker(pool);
