@@ -7,11 +7,11 @@ import 'package:intl/intl.dart';
 
 import '../services/payroll_calculation_service.dart';
 
-const adminInk = Color(0xFF20242C);
+const adminInk = Color(0xFF102C54);
 const adminGold = Color(0xFF987033);
-const adminCanvas = Color(0xFFF8F2E9);
-const adminBorder = Color(0xFFE7DED0);
-const adminMuted = Color(0xFF746B60);
+const adminCanvas = Color(0xFFF4F7FC);
+const adminBorder = Color(0xFFDCE5F0);
+const adminMuted = Color(0xFF64748B);
 
 /// Pure live-data projection shared by desktop and mobile.
 class AdminOverviewMetrics {
@@ -1290,24 +1290,24 @@ class _ReferencePayrollDashboard extends StatelessWidget {
   const _ReferencePayrollDashboard({required this.view});
   final ModernAdminOverview view;
 
-  static const navy = Color(0xFF42121B);
-  static const blue = Color(0xFF980C35);
+  static const navy = Color(0xFF102C54);
+  static const blue = Color(0xFF24569B);
   static const cyan = Color(0xFF20B8EA);
   static const green = Color(0xFF08B86E);
   static const red = Color(0xFFFF4D58);
   static const purple = Color(0xFF7C42F5);
   static const orange = Color(0xFFFFA31A);
-  static const canvas = Color(0xFFF8F2E9);
-  static const line = Color(0xFFE9DED2);
-  static const muted = Color(0xFF74645D);
+  static const canvas = Color(0xFFF4F7FC);
+  static const line = Color(0xFFDCE5F0);
+  static const muted = Color(0xFF64748B);
 
   BoxDecoration card() => BoxDecoration(
         color: Colors.white,
         border: Border.all(color: line),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         boxShadow: const [
           BoxShadow(
-              color: Color(0x193D2118), blurRadius: 12, offset: Offset(0, 3)),
+              color: Color(0x0D102C54), blurRadius: 12, offset: Offset(0, 3)),
         ],
       );
 
@@ -1476,8 +1476,10 @@ class _ReferencePayrollDashboard extends StatelessWidget {
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.all(
-                    MediaQuery.sizeOf(context).width < 600 ? 12 : 24),
-                child: Column(
+                    MediaQuery.sizeOf(context).width < 600 ? 12 : 18),
+                child: Center(child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1440),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _header(context),
@@ -1493,7 +1495,7 @@ class _ReferencePayrollDashboard extends StatelessWidget {
                       _panel('Quick Actions', _quickActions()),
                       const SizedBox(height: 16),
                       _detailsAndTools(),
-                    ]),
+                    ]))),
               ),
             );
           },
@@ -1501,13 +1503,13 @@ class _ReferencePayrollDashboard extends StatelessWidget {
       );
 
   Widget _header(BuildContext context) => LayoutBuilder(builder: (_, c) {
-        final compact = c.maxWidth < 850;
+        final compact = c.maxWidth < 1150;
         final title = const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Dashboard Overview',
                   style: TextStyle(
-                      fontSize: 30, height: 1.2, fontWeight: FontWeight.w800)),
+                      fontSize: 24, height: 1.2, fontWeight: FontWeight.w800)),
               SizedBox(height: 5),
               Text(
                   "Welcome back! Here's what's happening with your payroll today.",
@@ -1520,7 +1522,7 @@ class _ReferencePayrollDashboard extends StatelessWidget {
             children: [
               if (!compact)
                 SizedBox(
-                    width: 290,
+                    width: 220,
                     height: 42,
                     child: TextField(
                         decoration: InputDecoration(
@@ -1715,7 +1717,7 @@ class _ReferencePayrollDashboard extends StatelessWidget {
       )
     ];
     return LayoutBuilder(builder: (_, c) {
-      final cols = c.maxWidth >= 1050
+      final cols = c.maxWidth >= 900
           ? 4
           : c.maxWidth >= 720
               ? 3
@@ -1735,8 +1737,8 @@ class _ReferencePayrollDashboard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
                           width: width,
-                          height: 150,
-                          padding: const EdgeInsets.all(16),
+                          height: 116,
+                          padding: const EdgeInsets.all(12),
                           decoration: card(),
                           child: Stack(children: [
                             Row(
@@ -1768,13 +1770,13 @@ class _ReferencePayrollDashboard extends StatelessWidget {
                                             alignment: Alignment.centerLeft,
                                             child: Text(v.$2,
                                                 style: const TextStyle(
-                                                    fontSize: 28,
+                                                    fontSize: 23,
                                                     fontWeight:
                                                         FontWeight.w900))),
                                         const SizedBox(height: 5),
                                         Text(v.$3,
                                             style: const TextStyle(
-                                                fontSize: 13,
+                                                fontSize: 11,
                                                 color: muted,
                                                 fontWeight: FontWeight.w700))
                                       ]))
@@ -1848,11 +1850,11 @@ class _ReferencePayrollDashboard extends StatelessWidget {
       });
 
   Widget _panel(String title, Widget child) => Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(14),
       decoration: card(),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title,
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         child
       ]));
@@ -1868,7 +1870,7 @@ class _ReferencePayrollDashboard extends StatelessWidget {
             .fold<double>(0, (sum, r) => sum + _gross(r)))
         .toList();
     return SizedBox(
-        height: 245,
+        height: 190,
         child: Column(children: [
           Expanded(
               child: CustomPaint(
@@ -2076,7 +2078,7 @@ class _ReferencePayrollDashboard extends StatelessWidget {
     ];
     final increments = _increments();
     return SizedBox(
-        height: 238,
+        height: 190,
         child: Row(children: [
           Expanded(
               child: CustomPaint(
@@ -2181,7 +2183,7 @@ class _ReferencePayrollDashboard extends StatelessWidget {
           crossAxisCount: constraints.maxWidth >= 850 ? 5 : constraints.maxWidth >= 450 ? 3 : 2,
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
-          mainAxisExtent: 92,
+          mainAxisExtent: 70,
           children: [
             _action('Run Payroll', Icons.play_circle, blue,
                 () => view.onNavigate(2)),
