@@ -356,7 +356,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
 
   bool get _canEdit {
     if (!widget.editable) return false;
-    if (widget.adminOnlyAfterSubmit) return submitted;
+    if (widget.adminOnlyAfterSubmit) return true;
     return true;
   }
 
@@ -373,9 +373,10 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
     return null;
   }
 
-  bool get _canSubmitCheckpoint => _nextSubmissionEnd != null && !saving;
+  bool get _canSubmitCheckpoint => !saving && (widget.adminOnlyAfterSubmit || _nextSubmissionEnd != null);
 
   String get _submissionButtonLabel {
+    if (widget.adminOnlyAfterSubmit) return saving ? 'Finalizing...' : 'Finalize Attendance';
     final end = _nextSubmissionEnd;
     if (end == null) return 'Month Fully Submitted';
     if (saving) return 'Submitting...';
@@ -1186,7 +1187,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
 
     int? submissionEnd;
     if (submit) {
-      submissionEnd = _nextSubmissionEnd;
+      submissionEnd = widget.adminOnlyAfterSubmit ? daysInMonth : _nextSubmissionEnd;
       if (submissionEnd == null) return;
       final rosterReady = await _reviewDailyRoster(submissionEnd);
       if (!rosterReady || !mounted) return;
@@ -1210,7 +1211,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
         builder: (dialogContext) => AlertDialog(
           icon: const Icon(Icons.lock_outline,
               color: Color(0xFF3155D9), size: 34),
-          title: Text('Submit attendance for days 1-$submissionEnd?'),
+          title: Text(widget.adminOnlyAfterSubmit ? 'Finalize monthly attendance?' : 'Submit attendance for days 1-$submissionEnd?'),
           content: Text(
             'Are you sure you want to submit this attendance? Days 1-$submissionEnd will be locked and cannot be edited by the branch after submission.',
           ),
