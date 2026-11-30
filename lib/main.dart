@@ -54,16 +54,16 @@ class AlBaikPayrollApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF82151B),
+          seedColor: const Color(0xFF24569B),
           brightness: Brightness.light,
         ).copyWith(
-          primary: const Color(0xFF82151B),
+          primary: const Color(0xFF24569B),
           onPrimary: Colors.white,
-          primaryContainer: const Color(0xFFF5E7E8),
-          secondary: const Color(0xFF5C0E12),
+          primaryContainer: const Color(0xFFEAF0FA),
+          secondary: const Color(0xFF102C54),
           onSecondary: Colors.white,
-          secondaryContainer: const Color(0xFFF5E7E8),
-          tertiary: const Color(0xFF801419),
+          secondaryContainer: const Color(0xFFEAF0FA),
+          tertiary: const Color(0xFF24569B),
           surface: const Color(0xFFF9FBFE),
           onSurface: const Color(0xFF12213A),
           outline: const Color(0xFFA8B5C7),
@@ -73,24 +73,24 @@ class AlBaikPayrollApp extends StatelessWidget {
           bodyLarge: TextStyle(color: Color(0xFF263750), height: 1.45),
           bodyMedium: TextStyle(color: Color(0xFF5C6D83), height: 1.4),
           titleLarge: TextStyle(
-            color: Color(0xFF82151B),
+            color: Color(0xFF24569B),
             fontWeight: FontWeight.w800,
           ),
           titleMedium: TextStyle(
-            color: Color(0xFF82151B),
+            color: Color(0xFF24569B),
             fontWeight: FontWeight.w700,
           ),
         ),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF82151B),
+          backgroundColor: Color(0xFF24569B),
           foregroundColor: Colors.white,
           elevation: 5,
-          shadowColor: Color(0x5582151B),
+          shadowColor: Color(0x5524569B),
           centerTitle: false,
         ),
         cardTheme: CardThemeData(
           elevation: 7,
-          shadowColor: const Color(0x3382151B),
+          shadowColor: const Color(0x3324569B),
           color: const Color(0xFFF9FBFE),
           surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(
@@ -103,37 +103,37 @@ class AlBaikPayrollApp extends StatelessWidget {
           fillColor: const Color(0xFFFCFDFF),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFFD8CDD9)),
+            borderSide: const BorderSide(color: Color(0xFFD7E0EC)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFFD8CDD9)),
+            borderSide: const BorderSide(color: Color(0xFFD7E0EC)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
             borderSide: const BorderSide(
-              color: Color(0xFF5C0E12),
+              color: Color(0xFF102C54),
               width: 2,
             ),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF82151B),
+            backgroundColor: const Color(0xFF24569B),
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
-              side: const BorderSide(color: Color(0xFF5C0E12)),
+              side: const BorderSide(color: Color(0xFF102C54)),
             ),
           ),
         ),
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF82151B),
+            backgroundColor: const Color(0xFF24569B),
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
-              side: const BorderSide(color: Color(0xFF5C0E12)),
+              side: const BorderSide(color: Color(0xFF102C54)),
             ),
           ),
         ),
