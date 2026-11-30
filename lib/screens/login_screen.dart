@@ -779,12 +779,12 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
-    const navy = Color(0xFF26358A);
+    const navy = Color(0xFF092553);
     const red = Color(0xFFE91B28);
     Widget logos() => Column(mainAxisSize: MainAxisSize.min, children: [
       Image.asset('assets/hasani_management.png', width: 320, fit: BoxFit.contain),
       const SizedBox(height: 22),
-      const Divider(color: Color(0xFFD4D0C9)),
+      const SizedBox(height: 8),
       const SizedBox(height: 22),
       Image.asset('assets/hasani_kursus.png', width: 300, fit: BoxFit.contain),
     ]);
@@ -815,21 +815,17 @@ class _LoginScreenState extends State<LoginScreen>
       ])))));
       if (!wide) return form;
       return Row(children: [
-        Expanded(flex: 44, child: Stack(fit: StackFit.expand, children: [
-          const ColoredBox(color: Color(0xFFF6F2EB)),
-          Positioned.fill(top: constraints.maxHeight * .60, child: ClipRect(
-            child: Image.asset('assets/hasani_office.png', fit: BoxFit.fitWidth, alignment: Alignment.bottomCenter),
-          )),
-          Align(alignment: Alignment.topCenter, child: SizedBox(
-            height: constraints.maxHeight * .59,
-            child: Center(child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 20),
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: logos()),
-            )),
-          )),
-          Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _HasaniSignatureDivider()))),
+        Expanded(flex: 46, child: Stack(fit: StackFit.expand, children: [
+          CustomPaint(painter: _HasaniOfficeArtwork()),
+          Positioned(left: constraints.maxWidth * .12, right: constraints.maxWidth * .065,
+            top: constraints.maxHeight * .10, bottom: constraints.maxHeight * .48,
+            child: Center(child: SingleChildScrollView(child: logos()))),
+          IgnorePointer(child: CustomPaint(painter: _HasaniSignatureDivider())),
         ])),
-        Expanded(flex: 56, child: form),
+        Expanded(flex: 54, child: Stack(fit: StackFit.expand, children: [
+          CustomPaint(painter: _HasaniSkyline()),
+          Padding(padding: EdgeInsets.only(bottom: constraints.maxHeight * .17), child: form),
+        ])),
       ]);
     })));
   }
@@ -3335,4 +3331,70 @@ class _HasaniSignatureDivider extends CustomPainter {
   }
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _HasaniOfficeArtwork extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 740, size.height / 900);
+    final p = Paint();
+    void rect(double x,double y,double w,double h,Color c) {
+      canvas.drawRect(Rect.fromLTWH(x,y,w,h),p..shader=null..color=c);
+    }
+    void oval(double x,double y,double w,double h,Color c) {
+      canvas.drawOval(Rect.fromLTWH(x,y,w,h),p..shader=null..color=c);
+    }
+    final wall=Rect.fromLTWH(0,0,740,900);
+    canvas.drawRect(wall,p..shader=const LinearGradient(colors:[Color(0xFFE6B88D),Color(0xFFFFF4E4),Color(0xFFF2D0AC)],begin:Alignment.topLeft,end:Alignment.bottomRight).createShader(wall));
+    for(int i=0;i<8;i++){
+      final x=i*22.0;
+      final slat=Rect.fromLTWH(x,0,20,750);
+      canvas.drawRect(slat,p..shader=const LinearGradient(colors:[Color(0xFF58301B),Color(0xFFBD824C),Color(0xFF754320)]).createShader(slat));
+    }
+    final desk=Rect.fromLTWH(0,748,740,152);
+    canvas.drawRect(desk,p..shader=const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xFFDAA36B),Color(0xFF98603B)]).createShader(desk));
+    for(int i=0;i<8;i++){rect(0,760+i*18.0,740,1,const Color(0x33914C25));}
+    oval(110,752,260,25,const Color(0x33552D19));
+    final pot=Path()..moveTo(195,653)..lineTo(305,653)..lineTo(290,752)..quadraticBezierTo(250,768,210,752)..close();
+    canvas.drawPath(pot,p..shader=null..color=const Color(0xFFF8F1E6));
+    for(int i=0;i<9;i++){
+      final x=105.0+i*34;
+      final y=475.0+(i%3)*35;
+      final stem=Path()..moveTo(250,662)..quadraticBezierTo(x,580,x,y+25);
+      canvas.drawPath(stem,Paint()..color=const Color(0xFF54752C)..style=PaintingStyle.stroke..strokeWidth=3);
+      canvas.save();canvas.translate(x,y);canvas.rotate((i-4)*.24);
+      oval(-18,-30,36,105,i.isEven?const Color(0xFF688D36):const Color(0xFF3C6629));canvas.restore();
+    }
+    final laptop=Path()..moveTo(0,590)..lineTo(155,605)..lineTo(205,775)..lineTo(35,775)..close();
+    canvas.drawPath(laptop,p..shader=null..color=const Color(0xFFB6ADA5));
+    final base=Path()..moveTo(35,775)..lineTo(205,775)..lineTo(300,794)..lineTo(0,794)..close();
+    canvas.drawPath(base,p..color=const Color(0xFFD8D2CC));
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate)=>false;
+}
+class _HasaniSkyline extends CustomPainter {
+  @override
+  void paint(Canvas canvas,Size size){
+    canvas.save();canvas.translate(0,size.height*.79);canvas.scale(size.width/850,size.height*.19/170);
+    final p=Paint()..color=const Color(0xFF123764);
+    for(int i=0;i<28;i++){
+      final x=i*31.0;final h=20.0+(i*37%65);
+      canvas.drawRect(Rect.fromLTWH(x,160-h,23,h),p);
+    }
+    for(final x in [380.0,435.0]){
+      for(int i=0;i<7;i++){final w=38.0-i*4;canvas.drawRect(Rect.fromLTWH(x+(38-w)/2,150-i*19.0,w,22),p);}
+      canvas.drawRect(Rect.fromLTWH(x+18,8,2,27),p);
+    }
+    canvas.drawRect(const Rect.fromLTWH(410,91,34,6),p);
+    canvas.drawRect(const Rect.fromLTWH(604,40,5,120),p);
+    canvas.drawOval(const Rect.fromLTWH(591,36,31,17),p);
+    canvas.drawRect(const Rect.fromLTWH(606,12,2,26),p);
+    canvas.drawRect(const Rect.fromLTWH(0,160,850,5),p);
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate)=>false;
 }
