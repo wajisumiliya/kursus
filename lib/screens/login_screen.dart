@@ -77,7 +77,7 @@ class _LoginScreenState extends State<LoginScreen>
   void initState() {
     super.initState();
     _hatchController.addListener(_onHatchChanged);
-    _hatchController.attach();
+
     _entranceController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
@@ -85,11 +85,11 @@ class _LoginScreenState extends State<LoginScreen>
     _ambientController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 9),
-    )..repeat(reverse: true);
+    );
     _rainController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2600),
-    )..repeat();
+    );
     _heroEntrance = CurvedAnimation(
       parent: _entranceController,
       curve: const Interval(0, .72, curve: Curves.easeOutCubic),
@@ -98,8 +98,8 @@ class _LoginScreenState extends State<LoginScreen>
       parent: _entranceController,
       curve: const Interval(.18, 1, curve: Curves.easeOutCubic),
     );
-    _entranceController.forward();
-    _startDateTimeAndWeather();
+
+
     _restoreSession();
   }
 
@@ -187,7 +187,7 @@ class _LoginScreenState extends State<LoginScreen>
   @override
   void dispose() {
     _hatchController.removeListener(_onHatchChanged);
-    _hatchController.detach();
+
     _entranceController.dispose();
     _ambientController.dispose();
     _rainController.dispose();
@@ -779,7 +779,43 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
-    return _corporateLoginPage(context);
+    const navy = Color(0xFF26358A);
+    const red = Color(0xFFE91B28);
+    Widget logos() => Column(mainAxisSize: MainAxisSize.min, children: [
+      Image.asset('assets/hasani_management.png', width: 320, fit: BoxFit.contain),
+      const SizedBox(height: 22),
+      const Divider(color: Color(0xFFD4D0C9)),
+      const SizedBox(height: 22),
+      Image.asset('assets/hasani_kursus.png', width: 300, fit: BoxFit.contain),
+    ]);
+    InputDecoration field(String label, IconData icon) => InputDecoration(
+      labelText: label, prefixIcon: Icon(icon, color: navy), filled: true,
+      fillColor: Colors.white,
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFB6BDCB))),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: navy, width: 2)),
+    );
+    return Scaffold(backgroundColor: const Color(0xFFFAFBFD), body: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 850;
+      final form = Center(child: SingleChildScrollView(padding: EdgeInsets.all(wide ? 48 : 24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        if (!wide) ...[logos(), const SizedBox(height: 32)],
+        const Text('P A Y R O L L   S Y S T E M', textAlign: TextAlign.center, style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13)),
+        const SizedBox(height: 18),
+        const Text('Welcome Back', textAlign: TextAlign.center, style: TextStyle(color: navy, fontSize: 42, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 12),
+        const Text('Sign in to your Hasani Kursus Perkahwinan payroll system', textAlign: TextAlign.center),
+        const SizedBox(height: 36),
+        TextField(controller: usernameController, enabled: !loading, autofillHints: const [AutofillHints.username], textInputAction: TextInputAction.next, decoration: field('Username / Employee ID', Icons.person_outline)),
+        const SizedBox(height: 16),
+        TextField(controller: passwordController, enabled: !loading, obscureText: obscurePassword, autofillHints: const [AutofillHints.password], onSubmitted: (_) => _login(), decoration: field('Password', Icons.lock_outline).copyWith(suffixIcon: IconButton(onPressed: () => setState(() => obscurePassword = !obscurePassword), icon: Icon(obscurePassword ? Icons.visibility_off : Icons.visibility)))),
+        Align(alignment: Alignment.centerRight, child: TextButton(onPressed: loading ? null : _showForgotPasswordDialog, child: const Text('Forgot Password?', style: TextStyle(color: navy)))),
+        if (errorMessage != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(errorMessage!, style: const TextStyle(color: red))),
+        SizedBox(height: 56, child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: navy, foregroundColor: Colors.white), onPressed: loading ? null : _login, icon: const Icon(Icons.login), label: Text(loading ? 'Signing inâ€¦' : 'Sign In', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)))),
+        const SizedBox(height: 36),
+        const Text('Hasani Management & Consultancy Sdn. Bhd.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF657083))),
+      ])))));
+      if (!wide) return form;
+      return Row(children: [Expanded(flex: 44, child: Stack(fit: StackFit.expand, children: [Image.asset('assets/hasani_office.png', fit: BoxFit.cover), Align(alignment: const Alignment(0, -.65), child: Container(margin: const EdgeInsets.all(28), padding: const EdgeInsets.all(26), decoration: BoxDecoration(color: const Color(0xFFF9F6F0), borderRadius: BorderRadius.circular(20)), child: logos()))])), Container(width: 7, color: red), Expanded(flex: 56, child: form)]);
+    })));
   }
 
   Widget _corporateLoginPage(BuildContext context) {

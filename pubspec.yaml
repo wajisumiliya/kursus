@@ -47,6 +47,12 @@ flutter:
   uses-material-design: true
 
   assets:
+
+    - assets/hasani_management.png
+
+    - assets/hasani_kursus.png
+
+    - assets/hasani_office.png
     - assets/albaik_logo.png
     - assets/hasani_mart.jpeg
     - assets/albaik_catering.png
