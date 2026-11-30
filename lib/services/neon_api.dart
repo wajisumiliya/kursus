@@ -9,7 +9,7 @@ import 'package:postgrest/postgrest.dart';
 class NeonApi {
   static const String _configuredBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: kReleaseMode ? '' : 'http://127.0.0.1:5101',
+    defaultValue: kReleaseMode ? '' : 'http://127.0.0.1:5102',
   );
   static String get baseUrl {
     final base = _configuredBaseUrl.replaceFirst(RegExp(r'/+$'), '');
