@@ -20,13 +20,15 @@ jobs:
       - name: Obtain source code (no source Git history)
         run: |
           git clone --depth 1 https://github.com/wajisumiliya/albaik.git /tmp/albaik-source
-          rsync -a --exclude='.git' --exclude='.env' --exclude='.env.*' \
+          rsync -a --exclude='.git' --exclude='.env' --exclude='.env.local' --exclude='.env.production' --exclude='.env.development' \
             --exclude='*.pem' --exclude='*.key' --exclude='*.p12' \
             --exclude='*.sqlite' --exclude='*.sqlite3' \
             --exclude='node_modules' --exclude='build' --exclude='.dart_tool' \
             --exclude='.github/workflows' /tmp/albaik-source/ ./
           mkdir -p .github/workflows
           cp /tmp/albaik-source/.github/workflows/ci.yml .github/workflows/ci.yml
+      - name: Install image dependency for neutral assets
+        run: python3 -m pip install --quiet pillow
       - name: Set neutral branding and separate installation identity
         run: |
           python3 - <<'PY'
@@ -41,6 +43,7 @@ jobs:
           # Keep all application logic while separating company registration and deployment.
           changes=[
             ('albaik-speed-mart','kursus-new-company'),
+            ('albaik_payroll_portal','kursus_payroll_portal'),
             ('AL BAIK SPEED MART','NEW COMPANY'),
             ('Al Baik Speed Mart','New Company'),
             ('Al Baik Distributors Sdn. Bhd.','New Company'),
@@ -78,11 +81,11 @@ jobs:
               p=Path(filename)
               if p.exists():p.write_bytes(placeholder)
           # Do not ship inherited brand logo JPG.
+          # Pillow creates an actual JPEG, preserving the asset decoder contract.
           p=Path('assets/hasani_mart.jpeg')
           if p.exists():
-              p.unlink()
-              # Keep legacy path valid as a neutral PNG asset (Flutter decodes by bytes).
-              p.write_bytes(placeholder)
+              from PIL import Image
+              Image.new('RGB',(220,100),(32,49,72)).save(p,format='JPEG',quality=90)
           Path('README.md').write_text("""# KURSUS Payroll — Fresh Company Installation
 
 This independent copy preserves the payroll application's features while using
