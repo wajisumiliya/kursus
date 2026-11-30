@@ -37,7 +37,7 @@ class PdfService {
     pw.MemoryImage? logo;
 
     try {
-      final data = await rootBundle.load(isSungaiPetani ? 'assets/hasani_mart.jpeg' : 'assets/albaik_logo.png');
+      final data = await rootBundle.load(isSungaiPetani ? 'assets/hasani_management.png' : 'assets/hasani_management.png');
       logo = pw.MemoryImage(
           data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
     } catch (_) {}
