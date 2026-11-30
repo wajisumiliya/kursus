@@ -49,7 +49,7 @@ class AlBaikPayrollApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'NEW COMPANY Payroll',
+      title: 'Hasani Management & Consultancy Sdn. Bhd.',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
