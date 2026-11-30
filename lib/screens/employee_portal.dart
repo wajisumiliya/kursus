@@ -686,7 +686,7 @@ class _EmployeePortalState extends State<EmployeePortal>
             color: Colors.white,
             alignment: Alignment.center,
             child: Image.asset(
-              (BranchBrand.of(service.branchById(employee?.branchId ?? '')?.name ?? employee?.branchId ?? '').logo.isEmpty ? 'assets/albaik_logo.png' : BranchBrand.of(service.branchById(employee?.branchId ?? '')?.name ?? employee?.branchId ?? '').logo),
+              (BranchBrand.of(service.branchById(employee?.branchId ?? '')?.name ?? employee?.branchId ?? '').logo.isEmpty ? 'assets/hasani_management.png' : BranchBrand.of(service.branchById(employee?.branchId ?? '')?.name ?? employee?.branchId ?? '').logo),
               width: 210,
               fit: BoxFit.contain,
               errorBuilder: (_, __, ___) => Text(
@@ -1426,7 +1426,7 @@ class _EmployeePortalState extends State<EmployeePortal>
                 child: Row(
                   children: [
                     Image.asset(
-                      (BranchBrand.of(service.branchById(employee?.branchId ?? '')?.name ?? employee?.branchId ?? '').logo.isEmpty ? 'assets/albaik_logo.png' : BranchBrand.of(service.branchById(employee?.branchId ?? '')?.name ?? employee?.branchId ?? '').logo),
+                      (BranchBrand.of(service.branchById(employee?.branchId ?? '')?.name ?? employee?.branchId ?? '').logo.isEmpty ? 'assets/hasani_management.png' : BranchBrand.of(service.branchById(employee?.branchId ?? '')?.name ?? employee?.branchId ?? '').logo),
                       width: compact ? 105 : 150,
                       height: 46,
                       fit: BoxFit.contain,
