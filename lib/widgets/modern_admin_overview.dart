@@ -2641,9 +2641,32 @@ class IvoryAdminReportCard extends StatelessWidget {
             onTap: onTap,
             borderRadius: BorderRadius.circular(16),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
-              child: Row(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  SizedBox(
+                    height: 48,
+                    child: logoBytes != null
+                        ? Align(
+                            alignment: Alignment.centerLeft,
+                            child: Image.memory(
+                              logoBytes!,
+                              width: 116,
+                              height: 44,
+                              fit: BoxFit.contain,
+                              alignment: Alignment.centerLeft,
+                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                            ),
+                          )
+                        : Align(
+                            alignment: Alignment.centerLeft,
+                            child: Icon(icon, color: adminGold, size: 32),
+                          ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
                   Container(
                     width: 45,
                     height: 45,
@@ -2658,28 +2681,13 @@ class IvoryAdminReportCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                title,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: adminInk,
-                                ),
-                              ),
-                            ),
-                            if (logoBytes != null)
-                              Image.memory(
-                                logoBytes!,
-                                width: 30,
-                                height: 19,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) =>
-                                    const SizedBox.shrink(),
-                              ),
-                          ],
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: adminInk,
+                          ),
                         ),
                         const SizedBox(height: 7),
                         FittedBox(
@@ -2708,6 +2716,8 @@ class IvoryAdminReportCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   const Icon(Icons.chevron_right, color: adminGold, size: 17),
+                    ],
+                  ),
                 ],
               ),
             ),
