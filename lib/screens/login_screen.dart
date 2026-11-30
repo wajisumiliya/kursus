@@ -794,13 +794,13 @@ class _LoginScreenState extends State<LoginScreen>
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFB6BDCB))),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: navy, width: 2)),
     );
-    return Scaffold(backgroundColor: const Color(0xFFFAFBFD), body: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
+    return Scaffold(backgroundColor: Colors.white, body: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
       final wide = constraints.maxWidth >= 850;
       final form = Center(child: SingleChildScrollView(padding: EdgeInsets.all(wide ? 48 : 24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         if (!wide) ...[logos(), const SizedBox(height: 32)],
         const Text('P A Y R O L L   S Y S T E M', textAlign: TextAlign.center, style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13)),
         const SizedBox(height: 18),
-        const Text('Welcome Back', textAlign: TextAlign.center, style: TextStyle(color: navy, fontSize: 42, fontWeight: FontWeight.w800)),
+        const Text('Welcome Back', textAlign: TextAlign.center, style: TextStyle(color: navy, fontSize: 44, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
         const Text('Sign in to your Hasani Kursus Perkahwinan payroll system', textAlign: TextAlign.center),
         const SizedBox(height: 36),
@@ -809,12 +809,28 @@ class _LoginScreenState extends State<LoginScreen>
         TextField(controller: passwordController, enabled: !loading, obscureText: obscurePassword, autofillHints: const [AutofillHints.password], onSubmitted: (_) => _login(), decoration: field('Password', Icons.lock_outline).copyWith(suffixIcon: IconButton(onPressed: () => setState(() => obscurePassword = !obscurePassword), icon: Icon(obscurePassword ? Icons.visibility_off : Icons.visibility)))),
         Align(alignment: Alignment.centerRight, child: TextButton(onPressed: loading ? null : _showForgotPasswordDialog, child: const Text('Forgot Password?', style: TextStyle(color: navy)))),
         if (errorMessage != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(errorMessage!, style: const TextStyle(color: red))),
-        SizedBox(height: 56, child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: navy, foregroundColor: Colors.white), onPressed: loading ? null : _login, icon: const Icon(Icons.login), label: Text(loading ? 'Signing inâ€¦' : 'Sign In', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)))),
+        SizedBox(height: 56, child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: navy, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), onPressed: loading ? null : _login, icon: const Icon(Icons.login), label: Text(loading ? 'Signing in...' : 'Sign In', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)))),
         const SizedBox(height: 36),
         const Text('Hasani Management & Consultancy Sdn. Bhd.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF657083))),
       ])))));
       if (!wide) return form;
-      return Row(children: [Expanded(flex: 44, child: Stack(fit: StackFit.expand, children: [Image.asset('assets/hasani_office.png', fit: BoxFit.cover), Align(alignment: const Alignment(0, -.65), child: Container(margin: const EdgeInsets.all(28), padding: const EdgeInsets.all(26), decoration: BoxDecoration(color: const Color(0xFFF9F6F0), borderRadius: BorderRadius.circular(20)), child: logos()))])), Container(width: 7, color: red), Expanded(flex: 56, child: form)]);
+      return Row(children: [
+        Expanded(flex: 44, child: Stack(fit: StackFit.expand, children: [
+          const ColoredBox(color: Color(0xFFF6F2EB)),
+          Positioned.fill(top: constraints.maxHeight * .60, child: ClipRect(
+            child: Image.asset('assets/hasani_office.png', fit: BoxFit.fitWidth, alignment: Alignment.bottomCenter),
+          )),
+          Align(alignment: Alignment.topCenter, child: SizedBox(
+            height: constraints.maxHeight * .59,
+            child: Center(child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 20),
+              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: logos()),
+            )),
+          )),
+          Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _HasaniSignatureDivider()))),
+        ])),
+        Expanded(flex: 56, child: form),
+      ]);
     })));
   }
 
@@ -3300,4 +3316,23 @@ class _AlbaikCheckoutLoadingState extends State<_AlbaikCheckoutLoading>
       ),
     );
   }
+}
+
+class _HasaniSignatureDivider extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final curve = Path()..moveTo(w - 8, 0)
+      ..cubicTo(w + 15, h * .35, w - 75, h * .67, w - 105, h)
+      ..lineTo(w, h)..lineTo(w, 0)..close();
+    canvas.drawPath(curve, Paint()..color = Colors.white);
+    final navy = Path()..moveTo(w - 23, 0)
+      ..cubicTo(w, h * .35, w - 90, h * .67, w - 120, h);
+    canvas.drawPath(navy, Paint()..color = const Color(0xFF26358A)..style = PaintingStyle.stroke..strokeWidth = 18);
+    final red = Path()..moveTo(w - 9, 0)
+      ..cubicTo(w + 14, h * .35, w - 76, h * .67, w - 106, h);
+    canvas.drawPath(red, Paint()..color = const Color(0xFFE91B28)..style = PaintingStyle.stroke..strokeWidth = 7);
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
