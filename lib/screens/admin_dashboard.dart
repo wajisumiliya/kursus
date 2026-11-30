@@ -936,7 +936,7 @@ class _AdminDashboardState extends State<AdminDashboard>
         foregroundColor: Colors.white,
         elevation: 0,
         title: selectedPage == 0
-            ? Image.asset('assets/albaik_logo.png',
+            ? Image.asset('assets/hasani_management.png',
                 height: 32, width: 156, fit: BoxFit.contain)
             : Text(_pageTitle(),
                 style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -1049,7 +1049,7 @@ class _AdminDashboardState extends State<AdminDashboard>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Image.asset(
-            'assets/albaik_logo.png',
+            'assets/hasani_management.png',
             width: 160,
             errorBuilder: (context, error, stackTrace) {
               return const Text(
@@ -12217,7 +12217,7 @@ class _AdminDashboardState extends State<AdminDashboard>
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
               title: Row(children: [
-                Image.asset('assets/albaik_logo.png',
+                Image.asset('assets/hasani_management.png',
                     width: compactSelection ? 70 : 100,
                     height: 38,
                     fit: BoxFit.contain),
@@ -13707,7 +13707,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                               fontSize: 24,
                               fontWeight: FontWeight.w800,
                               color: Color(0xFF142C4B)))),
-                  Image.asset('assets/albaik_logo.png',
+                  Image.asset('assets/hasani_management.png',
                       width: dialogWidth < 600 ? 90 : 130,
                       height: 40,
                       fit: BoxFit.contain),
@@ -14218,7 +14218,7 @@ class _AdminDashboardState extends State<AdminDashboard>
             ext: 'xlsx',
             mimeType: MimeType.microsoftExcel);
       } else {
-        final data = await rootBundle.load('assets/albaik_logo.png');
+        final data = await rootBundle.load('assets/hasani_management.png');
         final logo = pw.MemoryImage(
             data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
         final doc = pw.Document();
@@ -18609,7 +18609,7 @@ class _AdminDashboardState extends State<AdminDashboard>
 
   Future<pw.MemoryImage?> _loadAlBaikBooksPdfLogo() async {
     try {
-      final bytes = await rootBundle.load('assets/albaik_logo.png');
+      final bytes = await rootBundle.load('assets/hasani_management.png');
       return pw.MemoryImage(bytes.buffer.asUint8List(
         bytes.offsetInBytes,
         bytes.lengthInBytes,
