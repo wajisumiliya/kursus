@@ -163,7 +163,7 @@ class _EmployeePayslipDirectoryState extends State<EmployeePayslipDirectory> {
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Image.asset('assets/albaik_logo.png',
+        Image.asset('assets/hasani_management.png',
             width: 105, height: 40, fit: BoxFit.contain),
         const SizedBox(width: 15),
         const Icon(Icons.description_outlined,
