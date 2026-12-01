@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kursus_payroll_portal/screens/administration_portal.dart';
+import 'package:kursus_payroll_portal/widgets/admin_feature_icon.dart';
 
 void main() {
   testWidgets('desktop dashboard opens the overtime rules page', (tester) async {
@@ -11,7 +12,10 @@ void main() {
 
     expect(find.text('Super Admin console'), findsOneWidget);
     expect(find.text('Open monthly payroll guide'), findsOneWidget);
-    await tester.tap(find.text('Change overtime rates'));
+    expect(find.byType(AdminFeatureIcon), findsWidgets);
+    final overtime = find.text('Change overtime rates');
+    await tester.ensureVisible(overtime);
+    await tester.tap(overtime);
     await tester.pumpAndSettle();
 
     expect(find.text('Overtime Rules'), findsWidgets);
