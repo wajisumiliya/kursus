@@ -1635,12 +1635,7 @@ app.get("/api/admin/dashboard/overview", authenticate, requireAdmin, adminReadCa
       ),
       pool.query("SELECT to_jsonb(b) AS row FROM public.branches b ORDER BY b.name ASC"),
     ]);
-    const branches = branchesResult.rows.map(({row}) => {
-      if (String(row.name ?? "").trim().toUpperCase() === "SUNGAI PETANI") {
-        return {...row, name: "SP-EDAR", ...(Object.hasOwn(row,"branch_name") ? {branch_name:"SP-EDAR"} : {})};
-      }
-      return row;
-    });
+    const branches = branchesResult.rows.map(({row}) => row);
     return res.json({
       ok: true,
       source: "neon",
@@ -1782,10 +1777,7 @@ app.get("/api/branches", authenticate, async (req, res) => {
     }
     const result = await pool.query(
       "SELECT id, name, location, address, phone, is_active FROM public.branches " + where + " ORDER BY name ASC", params);
-    const branches = result.rows.map(row => {
-      if (String(row.name ?? "").trim().toUpperCase() === "SUNGAI PETANI") return {...row, name: "SP-EDAR"};
-      return row;
-    });
+    const branches = result.rows;
     return res.json({ ok: true, branches });
   } catch (error) {
     console.error("BRANCH LIST ERROR:");
