@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../services/app_service.dart';
 import '../services/neon_api.dart';
 import 'admin_dashboard.dart';
+import 'payroll_run_guide.dart';
 
 const _navy = Color(0xFF152942);
 class _Setting {
@@ -116,8 +117,24 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
     return _confirm(context, 'Discard unsaved settings changes?');
   }
 
+  DateTime? _guideMonth;
+
+  void _openTask(String label, [DateTime? month]) {
+    if (label == 'Generate payroll') {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
+        AdminDashboard(openPayrollPage: true, initialPayrollMonth: month)));
+      return;
+    }
+    final index = destinations.indexWhere((destination) => destination.label == label);
+    if (index >= 0) setState(() {
+      _guideMonth = month;
+      selected = index;
+    });
+  }
+
   final destinations = const [
     _Destination('System Dashboard', Icons.dashboard_outlined),
+    _Destination('Monthly Payroll Guide', Icons.checklist_outlined),
     _Destination('Admin User Management', Icons.manage_accounts_outlined),
     _Destination('Branch Management', Icons.business_outlined),
     _Destination('Login and Access Control', Icons.lock_outline),
@@ -153,7 +170,10 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
             onTap: () async {
               if (index == selected || !await _discardSettings() || !mounted) return;
               if (drawer) Navigator.of(context).pop();
-              setState(() => selected = index);
+              setState(() {
+                _guideMonth = null;
+                selected = index;
+              });
             },
           ),
         const Divider(color: Colors.white24),
@@ -174,23 +194,26 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 860;
     final pages = [
-      _OwnerDashboard(onOpen: (label) {
-        final index = destinations.indexWhere((destination) => destination.label == label);
-        if (index >= 0) setState(() => selected = index);
-      }),
+      _OwnerDashboard(onOpen: _openTask),
+      PayrollRunGuide(
+        initialMonth: _guideMonth,
+        openTask: (label, month) => _openTask(label, month),
+        loadReadiness: (month) => NeonApi.jsonRequest(
+          '/api/administration/payslip-release?month=$month', method: 'GET'),
+      ),
       const _AccountsPage(),
       const BranchAdministrationPage(),
       AdministrationSettingsPage(key: _configuration),
       AdministrationSettingsPage(key: _configuration, modules: true),
       AdministrationSettingsPage(key: _configuration, payroll: true),
-      const _CheckPayrollRulesPage(),
+      _CheckPayrollRulesPage(initialMonth: _guideMonth),
       const _RecurringPayRulesPage(),
       const _RecurringPayRulesPage(allowances: true),
-      const _OneOffPayrollPage(),
+      _OneOffPayrollPage(initialMonth: _guideMonth),
       const PayrollPolicyPage(),
-      const AttendanceReviewPage(),
-      const PayrollReviewPage(),
-      const _PayslipReleasePage(),
+      AttendanceReviewPage(initialMonth: _guideMonth),
+      PayrollReviewPage(initialMonth: _guideMonth),
+      _PayslipReleasePage(initialMonth: _guideMonth),
       const _AuditPage(),
       const _HealthPage(),
       const _ProfilePage(),
@@ -657,7 +680,9 @@ class _BranchAdministrationPageState extends State<BranchAdministrationPage> {
 }
 
 class AttendanceReviewPage extends StatefulWidget {
-  const AttendanceReviewPage({super.key});
+  const AttendanceReviewPage({super.key, this.initialMonth});
+
+  final DateTime? initialMonth;
 
   @override
   State<AttendanceReviewPage> createState() => _AttendanceReviewPageState();
@@ -665,9 +690,13 @@ class AttendanceReviewPage extends StatefulWidget {
 
 class _AttendanceReviewPageState extends State<AttendanceReviewPage> {
   static const endpoint = '/api/administration/attendance-review';
-  late var data = _fetchRows(endpoint, 'attendance');
+  String get _url {
+    final month = widget.initialMonth;
+    return month == null ? endpoint : "$endpoint?month=${DateFormat('yyyy-MM').format(month)}";
+  }
+  late var data = _fetchRows(_url, 'attendance');
 
-  void reload() => setState(() => data = _fetchRows(endpoint, 'attendance'));
+  void reload() => setState(() => data = _fetchRows(_url, 'attendance'));
 
   Future<void> decide(Map<String, dynamic> row, String decision) async {
     final values = await _editRecord(context,
@@ -709,7 +738,9 @@ class _AttendanceReviewPageState extends State<AttendanceReviewPage> {
 }
 
 class _CheckPayrollRulesPage extends StatefulWidget {
-  const _CheckPayrollRulesPage();
+  const _CheckPayrollRulesPage({this.initialMonth});
+
+  final DateTime? initialMonth;
 
   @override
   State<_CheckPayrollRulesPage> createState() => _CheckPayrollRulesPageState();
@@ -719,7 +750,7 @@ class _CheckPayrollRulesPageState extends State<_CheckPayrollRulesPage> {
   late final _directory = NeonApi.jsonRequest('/api/administration/overtime-rules', method: 'GET');
   Future<Map<String, dynamic>>? _rules;
   String? _employee;
-  DateTime _month = DateTime.now().toUtc().add(const Duration(hours: 8));
+  late DateTime _month = widget.initialMonth ?? DateTime.now().toUtc().add(const Duration(hours: 8));
   static const _names = {
     'elaun_kedatangan': 'Attendance allowance',
     'elaun_perkhidmatan': 'Service allowance',
@@ -1058,7 +1089,9 @@ class _RecurringPayRulesPageState extends State<_RecurringPayRulesPage> {
 }
 
 class _OneOffPayrollPage extends StatefulWidget {
-  const _OneOffPayrollPage();
+  const _OneOffPayrollPage({this.initialMonth});
+
+  final DateTime? initialMonth;
 
   @override
   State<_OneOffPayrollPage> createState() => _OneOffPayrollPageState();
@@ -1081,7 +1114,7 @@ class _OneOffPayrollPageState extends State<_OneOffPayrollPage> {
     final form = GlobalKey<FormState>();
     String? employee;
     var component = 'bonus';
-    var month = today;
+    var month = widget.initialMonth ?? today;
     var amount = 0.0;
     var reason = '';
     final item = await showDialog<Map<String, dynamic>>(
@@ -1253,7 +1286,9 @@ class _OneOffPayrollPageState extends State<_OneOffPayrollPage> {
 }
 
 class _PayslipReleasePage extends StatefulWidget {
-  const _PayslipReleasePage();
+  const _PayslipReleasePage({this.initialMonth});
+
+  final DateTime? initialMonth;
 
   @override
   State<_PayslipReleasePage> createState() => _PayslipReleasePageState();
@@ -1262,7 +1297,7 @@ class _PayslipReleasePage extends StatefulWidget {
 class _PayslipReleasePageState extends State<_PayslipReleasePage> {
   static const _path = '/api/administration/payslip-release';
   static const _malaysiaOffset = Duration(hours: 8);
-  DateTime _month = DateTime.now().toUtc().add(_malaysiaOffset);
+  late DateTime _month = widget.initialMonth ?? DateTime.now().toUtc().add(_malaysiaOffset);
   late Future<Map<String, dynamic>> _summary = _load();
   bool _saving = false;
 
@@ -1517,7 +1552,9 @@ class _PayrollPolicyPageState extends State<PayrollPolicyPage> {
 }
 
 class PayrollReviewPage extends StatefulWidget {
-  const PayrollReviewPage({super.key});
+  const PayrollReviewPage({super.key, this.initialMonth});
+
+  final DateTime? initialMonth;
 
   @override
   State<PayrollReviewPage> createState() => _PayrollReviewPageState();
@@ -1525,7 +1562,7 @@ class PayrollReviewPage extends StatefulWidget {
 
 class _PayrollReviewPageState extends State<PayrollReviewPage> {
   static const endpoint = '/api/administration/payroll-review';
-  DateTime month = DateTime.now();
+  late DateTime month = widget.initialMonth ?? DateTime.now();
   late Future<List<Map<String, dynamic>>> data = _load();
 
   String get period => '${month.year}-${month.month.toString().padLeft(2, '0')}';
@@ -1759,6 +1796,9 @@ class _OwnerDashboard extends StatelessWidget {
       const SizedBox(height: 24),
       Text('Payroll tasks', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 12),
+      _task(context, Icons.checklist_outlined, 'Run monthly payroll',
+        'Follow the monthly workflow and see what still needs attention.',
+        () => onOpen('Monthly Payroll Guide')),
       _task(context, Icons.search, 'Check an employee’s payroll rules',
         'See the overtime and recurring allowance settings for a selected month.',
         () => onOpen('Check Payroll Rules')),

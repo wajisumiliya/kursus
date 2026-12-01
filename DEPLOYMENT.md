@@ -70,6 +70,8 @@ npm --prefix backend start
 
 ## Hand over payroll administration
 
+Give the payroll owner the [client handover guide](CLIENT_HANDOVER.md). The **Monthly Payroll Guide** in Super Admin links to the same operating steps and shows release holds for the chosen month.
+
 Sign in with the owner's Super Admin account and work from the dashboard tasks. Start with a synthetic employee in staging and check each change in a draft before approving payroll.
 
 | Client task | Dashboard workflow |

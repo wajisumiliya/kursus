@@ -101,9 +101,13 @@ class _DashboardHeaderPainter extends CustomPainter {
 }
 
 class AdminDashboard extends StatefulWidget {
-  const AdminDashboard({super.key, this.openPayrollEditor = false});
+  const AdminDashboard({
+    super.key, this.openPayrollEditor = false, this.openPayrollPage = false, this.initialPayrollMonth,
+  });
 
   final bool openPayrollEditor;
+  final bool openPayrollPage;
+  final DateTime? initialPayrollMonth;
 
   @override
   State<AdminDashboard> createState() => _AdminDashboardState();
@@ -393,6 +397,13 @@ class _AdminDashboardState extends State<AdminDashboard>
   void initState() {
     super.initState();
     if (_attendanceOnly) selectedPage = 3;
+    if (widget.openPayrollPage && service.currentUser?.isSuperAdmin == true) {
+      selectedPage = 2;
+      final month = widget.initialPayrollMonth;
+      if (month != null) {
+        selectedPayrollMonth = DateTime(month.year, month.month);
+      }
+    }
     _flagAnimationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2200),

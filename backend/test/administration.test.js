@@ -264,6 +264,10 @@ test('KURSUS administration migrates safely and enforces live account, branch, a
     assert.equal(row.branch_id, 'SP');
     const submission = {employee_id: 'TEST001', start: '2026-11-01', end: '2026-12-01'};
     assert.equal((await post('/api/attendance-sheet/submit', branch, submission)).updated, 1);
+    const attendanceReview = base + '/attendance-review';
+    await request(attendanceReview + '?month=invalid', {token: admin, status: 400});
+    assert.ok((await request(attendanceReview + '?month=2026-11', {token: admin})).attendance.some(entry => entry.id === row.id));
+    assert.ok(!(await request(attendanceReview + '?month=2026-10', {token: admin})).attendance.some(entry => entry.id === row.id));
     const review = base + '/attendance-review/' + row.id;
     await patch(review, admin, {decision: 'approve'});
     await post('/api/attendance-sheet/save', admin, {attendance: sheet}, 409);

@@ -614,13 +614,17 @@ export function registerAdministrationRoutes(app, pool, authenticate) {
   }));
 
   app.get('/api/administration/attendance-review', authenticate, manageBranches, run(async req => {
+    const month = req.query.month;
+    if (month !== undefined && !validMonth(month)) throw new AdministrationError(400, 'Choose a payroll month.');
     const {rows} = await pool.query(
       `SELECT a.id, a.employee_id, e.name, a.branch_id, a.attendance_date, a.status,
          a.approval_status, a.submitted_by
        FROM public.attendance a LEFT JOIN public.employees e USING (employee_id)
        WHERE a.approval_status IN ('pending','approved') AND ($1::text[] IS NULL OR a.branch_id=ANY($1))
+         AND ($2::date IS NULL OR (a.attendance_date >= $2::date
+           AND a.attendance_date < $2::date + interval '1 month'))
        ORDER BY (a.approval_status='pending') DESC, a.attendance_date DESC, a.id LIMIT 200`,
-      [req.adminScope?.branch_ids ?? null],
+      [req.adminScope?.branch_ids ?? null, month === undefined ? null : month + '-01'],
     );
     return {attendance: rows};
   }));
