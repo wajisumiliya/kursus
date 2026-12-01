@@ -5,6 +5,20 @@ import 'payroll_edit_update.dart';
 import 'app_service.dart';
 import 'neon_api.dart';
 
+class AttendancePayrollRules {
+  const AttendancePayrollRules({
+    this.multiplier = 1.5,
+    this.overtimeCutoff = 5,
+    this.shortageWaiver = 10,
+    this.recurringAllowances = const {},
+  });
+
+  final double multiplier;
+  final double overtimeCutoff;
+  final double shortageWaiver;
+  final Map<String, double> recurringAllowances;
+}
+
 /// ============================================================================
 /// ATTENDANCE PAYROLL SERVICE
 /// ============================================================================
@@ -30,7 +44,7 @@ import 'neon_api.dart';
 ///    "true", "1", "yes", or a boolean true.
 /// 9. Approved OT is calculated above the assigned roster's daily net target.
 ///    When no roster exists, the employee salary-rule target is used.
-/// 10. bonus, commission, other_earnings remain 0.
+/// 10. Preserve existing bonus, commission, and advances when regenerating.
 /// 11. Existing statutory values are overwritten when overwriteExisting=true.
 /// 12. Attendance rules: submitted attendance drives working-time shortage,
 ///     unpaid days, authorized overtime and public-holiday pay.
@@ -178,16 +192,50 @@ class AttendancePayrollService {
   // GENERATE MONTHLY PAYROLL
   // ==========================================================================
 
-  static Future<double> loadNormalOvertimeMultiplier(DateTime month) async {
+  static Future<Map<String, AttendancePayrollRules>> loadEmployeePayrollRules(
+    DateTime month, Iterable<String> employeeIds,
+  ) async {
     final period = "${month.year}-${month.month.toString().padLeft(2, '0')}";
-    final response = await NeonApi.jsonRequest(
-      '/api/payroll-rules/normal-overtime?month=$period', method: 'GET',
-    );
-    final factor = response['multiplier'];
-    if (factor is! num || !factor.isFinite || factor < 1.5 || factor > 5) {
-      throw StateError('The overtime rule could not be loaded.');
+    final ids = employeeIds.where((id) => id.isNotEmpty).toSet().toList();
+    final result = <String, AttendancePayrollRules>{};
+    for (var offset = 0; offset < ids.length; offset += 40) {
+      final batch = ids.skip(offset).take(40).toList();
+      final query = Uri(queryParameters: {'month': period, 'employee_id': batch}).query;
+      final response = await NeonApi.jsonRequest(
+        '/api/payroll-rules/normal-overtime?$query', method: 'GET',
+      );
+      final cutoff = response['overtime_payout_cutoff'];
+      final waiver = response['shortage_waiver_threshold'];
+      final multipliers = response['employee_multipliers'];
+      final allowancesByEmployee = response['employee_allowances'];
+      if (cutoff is! num || !cutoff.isFinite || cutoff < 0 || cutoff > 5 ||
+          waiver is! num || !waiver.isFinite || waiver < 10 || multipliers is! Map) {
+        throw StateError('The payroll rules could not be loaded.');
+      }
+      for (final id in batch) {
+        final rate = multipliers[id];
+        if (rate is! num || !rate.isFinite || rate < 1.5 || rate > 5) {
+          throw StateError('The overtime rule for $id could not be loaded.');
+        }
+        final allowances = allowancesByEmployee is Map ? allowancesByEmployee[id] : null;
+        result[id] = AttendancePayrollRules(
+          multiplier: rate.toDouble(), overtimeCutoff: cutoff.toDouble(),
+          shortageWaiver: waiver.toDouble(),
+          recurringAllowances: {
+            if (allowances is Map)
+              for (final entry in allowances.entries)
+                if (entry.key is String && entry.value is num)
+                  (entry.key as String): (entry.value as num).toDouble(),
+          },
+        );
+      }
     }
-    return factor.toDouble();
+    return result;
+  }
+
+  static Future<AttendancePayrollRules> loadPayrollRules(DateTime month, String employeeId) async {
+    final rules = await loadEmployeePayrollRules(month, [employeeId]);
+    return rules[employeeId] ?? (throw StateError('Choose an employee.'));
   }
 
   static Future<PayrollGenerationResult> generateMonthlyPayroll({
@@ -216,7 +264,6 @@ class AttendancePayrollService {
       _getMonthlyRostersForEmployees(normalizedIds, periodMonth),
       AppService.instance
           .attendanceAllowanceDisqualifiedEmployees(periodMonth, normalizedIds),
-      loadNormalOvertimeMultiplier(periodMonth),
     ]);
     final employees = bulkData[0] as List<Map<String, dynamic>>;
     final salaryDefaults = bulkData[1] as List<Map<String, dynamic>>;
@@ -257,6 +304,7 @@ class AttendancePayrollService {
       }
     }
 
+    final payrollRules = await loadEmployeePayrollRules(periodMonth, employeeMap.keys);
     final generated = <PayrollGenerationItem>[];
     final skipped = <PayrollGenerationItem>[];
     final pendingPayrollWrites = <Map<String, dynamic>>[];
@@ -280,7 +328,7 @@ class AttendancePayrollService {
         final result = await _generateEmployeePayroll(
           employee: employee,
           month: periodMonth,
-          normalOvertimeMultiplier: bulkData[6] as double,
+          rules: payrollRules[employeeId]!,
           overwriteExisting: overwriteExisting,
           preloadedSalaryDefault: salaryDefaultMap[employeeId],
           preloadedAttendance: attendanceByEmployee[employeeId] ?? const [],
@@ -335,7 +383,7 @@ class AttendancePayrollService {
     return _generateEmployeePayroll(
       employee: employee,
       month: month,
-      normalOvertimeMultiplier: await loadNormalOvertimeMultiplier(month),
+      rules: await loadPayrollRules(month, _normalizeId(employee['employee_id'])),
       overwriteExisting: overwriteExisting,
     );
   }
@@ -348,7 +396,7 @@ class AttendancePayrollService {
     required List<Map<String, dynamic>> attendance,
     Map<String, dynamic>? salaryDefault,
     List<Map<String, dynamic>>? rosterRows,
-    double normalOvertimeMultiplier = 1.5,
+    AttendancePayrollRules rules = const AttendancePayrollRules(),
   }) async {
     final employeeId = _normalizeId(employee['employee_id']);
     final branchId = _text(employee['branch_id'] ?? employee['branch']).trim();
@@ -365,7 +413,7 @@ class AttendancePayrollService {
     return _generateEmployeePayroll(
       employee: employee,
       month: month,
-      normalOvertimeMultiplier: normalOvertimeMultiplier,
+      rules: rules,
       overwriteExisting: true,
       preloadedSalaryDefault: salary,
       preloadedAttendance: attendance,
@@ -429,7 +477,7 @@ class AttendancePayrollService {
   static Future<PayrollGenerationItem> _generateEmployeePayroll({
     required Map<String, dynamic> employee,
     required DateTime month,
-    required double normalOvertimeMultiplier,
+    required AttendancePayrollRules rules,
     required bool overwriteExisting,
     Map<String, dynamic>? preloadedSalaryDefault,
     List<Map<String, dynamic>>? preloadedAttendance,
@@ -514,8 +562,9 @@ class AttendancePayrollService {
 
     final basicSalary = _number(salaryDefault['basic_salary']);
     final fwSalary = _number(salaryDefault['fw_salary']);
-    final configuredAttendanceAllowance =
-        _number(salaryDefault['elaun_kedatangan']);
+    double allowance(String component) =>
+        rules.recurringAllowances[component] ?? _number(salaryDefault[component]);
+    final configuredAttendanceAllowance = allowance('elaun_kedatangan');
     final disqualifiedForAttendanceAllowance =
         attendanceAllowanceDisqualified ??
             (configuredAttendanceAllowance > 0 &&
@@ -528,9 +577,9 @@ class AttendancePayrollService {
       configuredAmount: configuredAttendanceAllowance,
       disqualified: disqualifiedForAttendanceAllowance,
     );
-    final elaunPerkhidmatan = _number(salaryDefault['elaun_perkhidmatan']);
-    final elaunKerajinan = _number(salaryDefault['elaun_kerajinan']);
-    final elaunMakanan = _number(salaryDefault['elaun_makanan']);
+    final elaunPerkhidmatan = allowance('elaun_perkhidmatan');
+    final elaunKerajinan = allowance('elaun_kerajinan');
+    final elaunMakanan = allowance('elaun_makanan');
     final pcb = _number(salaryDefault['pcb']);
     final zakat = _number(salaryDefault['zakat']);
 
@@ -729,10 +778,10 @@ class AttendancePayrollService {
           final rateHours =
               dailyRequiredHours > 0 ? dailyRequiredHours : requiredWorkHours;
           final dailyOtRate =
-              rateHours > 0 ? (basicSalary / 26.0 / rateHours) * normalOvertimeMultiplier : 0.0;
+              rateHours > 0 ? (basicSalary / 26.0 / rateHours) * rules.multiplier : 0.0;
           final dailyOtAmount = otHours * dailyOtRate;
           if (PayrollCalculationService.isPayableOvertimeAmount(
-            dailyOtAmount,
+            dailyOtAmount, cutoff: rules.overtimeCutoff,
           )) {
             approvedOtDays++;
             totalOvertimeHours += otHours;
@@ -745,7 +794,7 @@ class AttendancePayrollService {
     // Every local employee's normal-day net-working shortfall is deductible.
     // Foreign employees are deducted only for explicit UNPAID days.
     totalLateDeduction =
-        PayrollCalculationService.payableLateDeduction(totalLateDeduction);
+        PayrollCalculationService.payableLateDeduction(totalLateDeduction, waiver: rules.shortageWaiver);
 
     final unpaidDeduction = _roundMoney(
       unpaidDailySalary * unpaidDays,
@@ -900,9 +949,9 @@ class AttendancePayrollService {
 
       // Attendance / earnings
       'overtime': overtimeAmount,
-      'overtime_multiplier_applied': normalOvertimeMultiplier,
-      'bonus': 0,
-      'commission': 0,
+      'overtime_multiplier_applied': rules.multiplier,
+      'bonus': existingPayroll?['bonus'] ?? 0,
+      'commission': existingPayroll?['commission'] ?? 0,
       'other_earnings': 0,
       'cuti_umum': cutiUmum,
       'late_deduction': totalLateDeduction,
@@ -921,7 +970,7 @@ class AttendancePayrollService {
       // Future deductions
       'pcb': pcb,
       'zakat': zakat,
-      'advance': 0,
+      'advance': existingPayroll?['advance'] ?? 0,
 
       // Employee information
       'new_ic_no': _text(employee['new_ic_no']),
@@ -1008,7 +1057,7 @@ class AttendancePayrollService {
             eisEmployee: eis.employee,
             eisEmployer: eis.employer,
             zakat: zakat,
-            advance: 0,
+            advance: _number(existingPayroll?['advance']),
             statutoryWage: statutoryWage,
           );
         }
@@ -1067,7 +1116,7 @@ class AttendancePayrollService {
       eisEmployee: eis.employee,
       eisEmployer: eis.employer,
       zakat: zakat,
-      advance: 0,
+      advance: _number(existingPayroll?['advance']),
       statutoryWage: statutoryWage,
     );
   }

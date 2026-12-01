@@ -186,8 +186,8 @@ class PayrollCalculationService {
       minutes >= 30 ? minutes : 0;
 
   /// A day's OT is payable only when its calculated value exceeds RM5.00.
-  static bool isPayableOvertimeAmount(double amount) =>
-      amount.isFinite && amount > 5.0;
+  static bool isPayableOvertimeAmount(double amount, {double cutoff = 5}) =>
+      amount.isFinite && amount > cutoff;
 
   /// Prevents a normal late/shortage deduction on UNPAID or PH rows.
   static bool shouldApplyShortageDeduction({
@@ -607,8 +607,8 @@ class PayrollCalculationService {
   ///
   /// Totals below RM10 are waived. Chargeable totals are rounded to the
   /// nearest ten sen (for example, RM130.77 becomes RM130.80).
-  static double payableLateDeduction(double amount) {
-    if (!amount.isFinite || amount < 10) return 0;
+  static double payableLateDeduction(double amount, {double waiver = 10}) {
+    if (!amount.isFinite || amount < waiver) return 0;
     return roundPayrollAmount(amount);
   }
 

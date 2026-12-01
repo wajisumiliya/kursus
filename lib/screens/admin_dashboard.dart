@@ -101,7 +101,9 @@ class _DashboardHeaderPainter extends CustomPainter {
 }
 
 class AdminDashboard extends StatefulWidget {
-  const AdminDashboard({super.key});
+  const AdminDashboard({super.key, this.openPayrollEditor = false});
+
+  final bool openPayrollEditor;
 
   @override
   State<AdminDashboard> createState() => _AdminDashboardState();
@@ -398,6 +400,11 @@ class _AdminDashboardState extends State<AdminDashboard>
     service.addListener(_refresh);
     _attendanceBranchesFuture = SupabaseService.getBranches();
     _loadConfigurationDelegations();
+    if (widget.openPayrollEditor && service.currentUser?.isSuperAdmin == true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showEditPayrollDialog();
+      });
+    }
   }
 
   @override
@@ -10260,7 +10267,7 @@ class _AdminDashboardState extends State<AdminDashboard>
           employeeIds: ids, branchId: branchId, month: month);
       final bytes = await AttendanceBatchPrintService.build(
           data: data, employeeIds: ids, month: month, branchName: branchName,
-          normalOvertimeMultiplier: await AttendancePayrollService.loadNormalOvertimeMultiplier(month));
+          rulesByEmployee: await AttendancePayrollService.loadEmployeePayrollRules(month, ids));
       if (!mounted) return;
       await Printing.layoutPdf(
           name:
@@ -19731,6 +19738,9 @@ class _AdminDashboardState extends State<AdminDashboard>
   Future<bool> _exportRhbLayout(
       {String? only, void Function(String, Uint8List)? onFile}) async {
     try {
+      if (only == null || only == 'rhb') {
+        await NeonApi.jsonRequest('/api/admin/bank-export-permission', method: 'GET');
+      }
       _message(
         only == 'rhb'
             ? 'Preparing RHB layout...'

@@ -1124,7 +1124,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
       );
       if (approvedOtAmount == null) {
         final estimate = await AttendancePayrollService.previewEmployeePayroll(
-          normalOvertimeMultiplier: await AttendancePayrollService.loadNormalOvertimeMultiplier(widget.month),
+          rules: await AttendancePayrollService.loadPayrollRules(widget.month, _employeeId()),
           employee: {
             ...widget.employee,
             'employee_id': _employeeId(),

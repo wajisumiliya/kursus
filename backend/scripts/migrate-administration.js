@@ -28,6 +28,13 @@ try {
       '20261130_operational_module_controls',
       '20261130_overtime_multiplier',
       '20261130_legacy_role_constraint',
+      '20261130_salary_module_controls',
+      '20261201_payroll_thresholds',
+      '20261201_scoped_overtime_rules',
+      '20261201_recurring_allowances',
+      '20261201_payroll_one_offs',
+      '20261201_payroll_one_off_review',
+      '20261201_payslip_release_queue',
     ];
     for (const migration of migrations) {
       const version = migration + '_v1';

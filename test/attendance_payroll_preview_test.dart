@@ -22,6 +22,23 @@ void main() {
         rosterRows: const [],
       );
 
+  test('monthly allowance overrides include zero and preserve other defaults', () async {
+    final result = await AttendancePayrollService.previewEmployeePayroll(
+      employee: const {'employee_id': 'TEST001', 'name': 'Test'},
+      month: DateTime(2026, 10),
+      attendance: const [],
+      salaryDefault: {...salary, 'elaun_makanan': 200, 'elaun_kerajinan': 30},
+      rosterRows: const [],
+      rules: const AttendancePayrollRules(recurringAllowances: {
+        'elaun_makanan': 0,
+        'elaun_perkhidmatan': 75.50,
+      }),
+    );
+    expect(result.elaunMakanan, 0);
+    expect(result.elaunPerkhidmatan, 75.50);
+    expect(result.elaunKerajinan, 30);
+  });
+
   test('pre-payroll print calculates unpaid and approved OT without saving',
       () async {
     final result = await preview([

@@ -201,6 +201,7 @@ export function employeeRouteAllowed(req, permissions) {
 export const operationalModuleKeys = [
   'attendance_entry_enabled', 'attendance_editing_enabled',
   'roster_maintenance_enabled', 'attendance_printing_enabled',
+  'salary_settings_maintenance_enabled', 'salary_reports_enabled', 'bank_salary_export_enabled',
 ];
 
 export async function operationalRouteEnabled(client, req) {
@@ -212,6 +213,9 @@ export async function operationalRouteEnabled(client, req) {
   if (!reading && ['/api/attendance-sheet/rosters','/api/data/monthly_rosters','/api/data/daily_rosters'].includes(path)) {
     key = 'roster_maintenance_enabled';
   }
+  if (!reading && path === '/api/data/employee_salary_defaults') key = 'salary_settings_maintenance_enabled';
+  if (path === '/api/reports/salary' || path.startsWith('/api/reports/salary/')) key = 'salary_reports_enabled';
+  if (path === '/api/admin/bank-export-permission') key = 'bank_salary_export_enabled';
   if (!key) return true;
   const {rows} = await client.query('SELECT enabled FROM app_private.administration_settings WHERE key=$1', [key]);
   return rows[0]?.enabled === true;

@@ -68,6 +68,20 @@ $env:FRONTEND_URL = 'http://127.0.0.1:8082'
 npm --prefix backend start
 ```
 
+## Hand over payroll administration
+
+Sign in with the owner's Super Admin account and work from the dashboard tasks. Start with a synthetic employee in staging and check each change in a draft before approving payroll.
+
+| Client task | Dashboard workflow |
+| --- | --- |
+| See which rules apply | **Check an employee’s payroll rules** shows the overtime rate, cutoffs, and recurring amounts for the selected employee and month. The saved payslip shows the amounts actually released. |
+| Change a future overtime rate | **Change overtime rates** sets a company rate or an employee exception. Select the first affected month, preview the example, and save the reason. An individual setting takes priority until restored to the company rate. |
+| Change a recurring allowance | **Change recurring allowances** sets attendance, service, diligence, or meal allowance for the company or one employee. Schedule the first affected month. Attendance rules still determine eligibility. |
+| Correct a single payment | **Correct a payroll payment** opens the payroll editor. Use **Schedule a one-off payroll item** for a bonus, commission, or salary advance deduction for one month. Apply it to a draft, check amounts and contributions, and record review. |
+| Release payslips | **Schedule payslip release** shows what is ready and what is held. Choose a Malaysia date and time. Eligible payslips release when due, and held payslips wait for their outstanding checks. |
+
+Review employer and employee contributions, tax, and deductions with the payroll team. Statutory calculation tables and several other payroll formulas remain code-managed. Configuration history and user actions are available in **System Audit Logs**.
+
 ## Deploy and smoke test
 
 1. Confirm the two assigned Render hostnames and set the environment variables above. Pause auto-deploy for initial setup if the services need to be created before their final URLs are known. Deploy the backend first.

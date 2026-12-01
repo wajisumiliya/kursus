@@ -1596,6 +1596,14 @@ app.post(
 // Original Flutter admin dashboard, backed by existing Neon tables.
 // Data shape mirrors the previous Supabase rows so the current UI can render
 // without changes to its visual design. Only administrators may access it.
+app.get("/api/admin/bank-export-permission", authenticate, requireAdmin, (req, res) => {
+  if (req.auth?.app_metadata?.staff_scope === 'attendance' || req.auth?.app_metadata?.is_reviewer) {
+    return res.status(403).json({message: 'Bank export access required.'});
+  }
+  res.set('Cache-Control', 'no-store');
+  return res.json({ok: true});
+});
+
 app.get("/api/admin/dashboard/overview", authenticate, requireAdmin, adminReadCache.middleware, async (req, res) => {
   try {
     const year = Number(req.query.year);
@@ -4383,7 +4391,7 @@ let server;
 async function startServer() {
   await testDatabase();
   await verifyCompanyDatabase(pool);
-  const administrationSchema = await pool.query("SELECT version FROM app_private.schema_migrations WHERE version='20261130_overtime_multiplier_v1'");
+  const administrationSchema = await pool.query("SELECT version FROM app_private.schema_migrations WHERE version='20261201_payslip_release_queue_v1'");
   if (!administrationSchema.rowCount) {
     console.error("Run npm run db:migrate-administration against the verified KURSUS database before starting.");
     process.exit(1);

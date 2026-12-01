@@ -184,6 +184,8 @@ function sendError(res, error) {
     'Payroll generation is disabled', 'Payslip publishing is disabled',
     'Approve the current payroll before publishing', 'Approved payroll must be reopened before editing',
     'Approved payroll must be reopened before any removal', 'Approved attendance must be reopened before editing',
+    'Salary settings maintenance is disabled',
+    'Review outstanding one-off payroll items before releasing the payslip',
     'Payroll overtime rule has changed. Reload and recalculate.',
     'Recorded overtime multiplier must be retained',
     'Choose an active destination branch', 'Apply a future transfer on its effective date',

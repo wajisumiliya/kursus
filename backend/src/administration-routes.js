@@ -4,6 +4,7 @@ import {adminOperationalScope, adminScopedRouteAllowed, administrationTransactio
 const accountFields = 'username, email, display_name, is_active';
 const accessSettings = new Set(['branch_login', 'employee_login', 'attendance_lock_after_approval', ...branchPermissionKeys, ...employeePermissionKeys]);
 const payrollSettings = new Set(['payroll_generation', 'payslip_publishing', 'payroll_require_approval', 'payroll_lock_after_approval']);
+const allowanceComponents = ['elaun_kedatangan', 'elaun_perkhidmatan', 'elaun_kerajinan', 'elaun_makanan'];
 const settingGroups = new Map([['access', accessSettings], ['payroll', payrollSettings], ['modules', new Set(operationalModuleKeys)]]);
 const delegations = ['access_settings', 'payroll_controls'];
 const adminOperations = ['branch_management', 'attendance_review', 'payroll_review'];
@@ -658,16 +659,352 @@ export function registerAdministrationRoutes(app, pool, authenticate) {
     if (typeof month !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) {
       throw new AdministrationError(400, 'Choose a payroll month.');
     }
+    const rawIds = req.query.employee_id;
+    const ids = rawIds == null ? [] : Array.isArray(rawIds) ? [...new Set(rawIds)] : [rawIds];
+    if (ids.length > 100 || ids.some(id => typeof id !== 'string' || !id || id.length > 100)) {
+      throw new AdministrationError(400, 'Choose at most 100 valid employees.');
+    }
+    const branch = req.user.role === 'branch' ? req.user.branchId : null;
+    const self = req.user.role === 'employee' ? (req.user.employeeId ?? req.user.employee_id) : null;
+    if ((req.user.role === 'branch' && !branch) || (req.user.role === 'employee' && !self)) {
+      throw new AdministrationError(403, 'Employee scope required.');
+    }
     const {rows: [rule]} = await pool.query(
-      'SELECT app_private.normal_overtime_rate($1::date) AS multiplier', [month + '-01'],
+      'SELECT app_private.effective_overtime_rate($1::date,NULL) AS multiplier, t.* FROM app_private.payroll_thresholds($1::date) t',
+      [month + '-01'],
     );
-    return {multiplier: Number(rule.multiplier)};
+    const response = {
+      multiplier: Number(rule.multiplier),
+      overtime_payout_cutoff: Number(rule.overtime_payout_cutoff),
+      shortage_waiver_threshold: Number(rule.shortage_waiver_threshold),
+    };
+    if (ids.length) {
+      const {rows} = await pool.query(
+        `SELECT employee_id,app_private.effective_overtime_rate($1::date,employee_id) AS multiplier
+         FROM public.employees WHERE employee_id=ANY($2::text[])
+           AND ($3::text IS NULL OR lower(branch_id)=lower($3)) AND ($4::text IS NULL OR employee_id=$4)`,
+        [month + '-01', ids, branch, self],
+      );
+      if (rows.length !== ids.length) throw new AdministrationError(404, 'An employee is unavailable in your scope.');
+      response.employee_multipliers = Object.fromEntries(rows.map(row => [row.employee_id, Number(row.multiplier)]));
+      if (['superadmin','admin'].includes(req.user.role) && !req.auth.app_metadata?.is_reviewer &&
+          !['requests','attendance'].includes(req.auth.app_metadata?.staff_scope)) {
+        const {rows: allowances} = await pool.query(
+          `SELECT staff.employee_id, component,
+             app_private.effective_allowance_override($1::date, staff.employee_id, component) AS amount,
+             to_jsonb(d)->>component AS salary_default
+           FROM unnest($2::text[]) AS staff(employee_id)
+           CROSS JOIN unnest($3::text[]) AS codes(component)
+           LEFT JOIN public.employee_salary_defaults d ON d.employee_id=staff.employee_id`,
+          [month + '-01', ids, allowanceComponents],
+        );
+        response.employee_allowances = Object.fromEntries(ids.map(id => [id, {}]));
+        response.employee_default_allowances = Object.fromEntries(ids.map(id => [id, {}]));
+        for (const row of allowances) {
+          if (row.amount !== null) response.employee_allowances[row.employee_id][row.component] = Number(row.amount);
+          if (row.salary_default !== null) {
+            response.employee_default_allowances[row.employee_id][row.component] = Number(row.salary_default);
+          }
+        }
+      }
+    }
+    return response;
+  }));
+
+  app.get('/api/administration/overtime-rules', authenticate, run(async req => {
+    await mayConfigure(pool, req, 'payroll');
+    const [employees, versions] = await Promise.all([
+      pool.query('SELECT employee_id,name,branch_id FROM public.employees WHERE is_active ORDER BY name,employee_id'),
+      pool.query(`SELECT v.id,v.employee_id,e.name AS employee_name,v.effective_month::text,
+         v.multiplier,v.reason,v.created_by,v.created_at
+         FROM app_private.overtime_rate_versions v LEFT JOIN public.employees e USING (employee_id)
+         ORDER BY v.effective_month DESC,v.id DESC LIMIT 100`),
+    ]);
+    return {employees: employees.rows, versions: versions.rows};
+  }));
+
+  app.post('/api/administration/overtime-rules', authenticate, run(req => {
+    const {employee_id: id, effective_month: month, multiplier, reason: rawReason} = req.body ?? {};
+    const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
+    if ((id !== null && (typeof id !== 'string' || !id || id.length > 100)) ||
+        typeof month !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month) ||
+        (multiplier !== null && (typeof multiplier !== 'number' ||
+          !Number.isFinite(multiplier) || multiplier < 1.5 || multiplier > 5)) ||
+        !reason || reason.length > 400) {
+      throw new AdministrationError(400, 'Choose a scope, a future month, and a multiplier from 1.50 to 5.00 or the default rate. Enter a reason.');
+    }
+    return mutate(req, async client => {
+      await mayConfigure(client, req, 'payroll');
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('kursus-payroll-policy'))");
+      const effective = month + '-01';
+      const {rows: [check]} = await client.query(
+        `SELECT $1::date > date_trunc('month', now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AS future,
+          ($2::text IS NULL OR EXISTS (SELECT 1 FROM public.employees WHERE employee_id=$2 AND is_active)) AS found,
+          app_private.effective_overtime_rate($1,$2) AS prior_rate`, [effective, id],
+      );
+      if (!check.future) throw new AdministrationError(400, 'Choose a future payroll month.');
+      if (!check.found) throw new AdministrationError(404, 'Active employee not found.');
+      const {rows: [value]} = await client.query(
+        `INSERT INTO app_private.overtime_rate_versions (employee_id,effective_month,multiplier,reason,created_by)
+         VALUES ($1,$2,$3,$4,$5) RETURNING id,employee_id,effective_month::text,multiplier,reason`,
+        [id, effective, multiplier, reason, req.user.username],
+      );
+      await writeAdministrationAudit(client, req.user, 'overtime_rule_scheduled', {
+        employee: id, previous: {multiplier: check.prior_rate}, value, reason,
+      });
+      return {version: value};
+    });
+  }));
+
+  app.get('/api/administration/recurring-allowances', authenticate, run(async req => {
+    await mayConfigure(pool, req, 'payroll');
+    const [employees, versions] = await Promise.all([
+      pool.query('SELECT employee_id,name,branch_id FROM public.employees WHERE is_active ORDER BY name,employee_id'),
+      pool.query(`SELECT v.id,v.employee_id,e.name AS employee_name,v.component,v.effective_month::text,
+         v.amount,v.reason,v.created_by FROM app_private.recurring_allowance_versions v
+         LEFT JOIN public.employees e USING (employee_id)
+         ORDER BY v.effective_month DESC,v.id DESC LIMIT 100`),
+    ]);
+    return {employees: employees.rows, versions: versions.rows};
+  }));
+
+  app.post('/api/administration/recurring-allowances', authenticate, run(req => {
+    const {employee_id: id, effective_month: month, component, amount, reason: rawReason} = req.body ?? {};
+    const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
+    if ((id !== null && (typeof id !== 'string' || !id || id.length > 100)) ||
+        typeof month !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month) ||
+        !allowanceComponents.includes(component) ||
+        (amount !== null && (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 9999999999.99)) ||
+        !reason || reason.length > 400) {
+      throw new AdministrationError(400, 'Choose a scope, future month, allowance, amount or default, and enter a reason.');
+    }
+    return mutate(req, async client => {
+      await mayConfigure(client, req, 'payroll');
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('kursus-payroll-policy'))");
+      const effective = month + '-01';
+      const {rows: [check]} = await client.query(
+        `SELECT $1::date > date_trunc('month',now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AS future,
+          ($2::text IS NULL OR EXISTS (SELECT 1 FROM public.employees WHERE employee_id=$2 AND is_active)) AS found,
+          app_private.effective_allowance_override($1,$2,$3) AS prior_amount,
+          (SELECT enabled FROM app_private.administration_settings WHERE key='salary_settings_maintenance_enabled') AS enabled`,
+        [effective, id, component],
+      );
+      if (!check.enabled) throw new AdministrationError(403, 'Salary settings maintenance is disabled.');
+      if (!check.future) throw new AdministrationError(400, 'Choose a future payroll month.');
+      if (!check.found) throw new AdministrationError(404, 'Active employee not found.');
+      const {rows: [value]} = await client.query(
+        `INSERT INTO app_private.recurring_allowance_versions (employee_id,effective_month,component,amount,reason,created_by)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,employee_id,effective_month::text,component,amount,reason`,
+        [id, effective, component, amount, reason, req.user.username],
+      );
+      await writeAdministrationAudit(client, req.user, 'recurring_allowance_scheduled', {
+        employee: id, previous: {component, amount: check.prior_amount}, value, reason,
+      });
+      return {version: value};
+    });
+  }));
+
+  const oneOffComponents = new Set(['bonus', 'commission', 'advance']);
+  const oneOffs = '/api/administration/payroll-one-offs';
+
+  app.get(oneOffs, authenticate, run(async req => {
+    await mayConfigure(pool, req, 'payroll');
+    const [employees, items] = await Promise.all([
+      pool.query('SELECT employee_id,name,branch_id FROM public.employees WHERE is_active ORDER BY name,employee_id'),
+      pool.query(`SELECT q.id,q.employee_id,e.name AS employee_name,q.payroll_month::text,
+          q.component,q.amount,q.reason,q.status,q.created_by,q.applied_at,
+          (SELECT CASE WHEN p.is_published THEN 'released'
+                       WHEN app_private.payroll_one_offs_ready(p) THEN 'checked'
+                       ELSE 'review_required' END
+           FROM public.payroll p WHERE p.employee_id=q.employee_id
+             AND p.period >= q.payroll_month AND p.period < q.payroll_month + interval '1 month'
+           LIMIT 1) AS payroll_review
+        FROM app_private.payroll_one_offs q JOIN public.employees e USING (employee_id)
+        ORDER BY (q.status='pending') DESC,q.created_at DESC,q.id LIMIT 100`),
+    ]);
+    return {employees: employees.rows, items: items.rows};
+  }));
+
+  app.post(oneOffs, authenticate, run(req => {
+    const {employee_id: id, month, component, amount} = req.body ?? {};
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (typeof id !== 'string' || !id || id.length > 100 ||
+        typeof month !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month) ||
+        !oneOffComponents.has(component) || typeof amount !== 'number' ||
+        !Number.isFinite(amount) || amount < 0 || amount > 9999999999.99 ||
+        !reason || reason.length > 400) {
+      throw new AdministrationError(400, 'Choose an employee, month, payroll item and amount, and enter a reason.');
+    }
+    return mutate(req, async client => {
+      await mayConfigure(client, req, 'payroll');
+      const {rows: [employee]} = await client.query(
+        'SELECT branch_id FROM public.employees WHERE employee_id=$1 AND is_active', [id],
+      );
+      if (!employee) throw new AdministrationError(404, 'Active employee not found.');
+      const {rows: [item]} = await client.query(
+        `INSERT INTO app_private.payroll_one_offs (employee_id,payroll_month,component,amount,reason,created_by)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (employee_id,payroll_month,component) WHERE status='pending' DO NOTHING
+         RETURNING id,employee_id,payroll_month,component,amount,reason,status`,
+        [id, month + '-01', component, amount, reason, req.user.username],
+      );
+      if (!item) throw new AdministrationError(409, 'An item is already pending for this employee, month and component.');
+      await writeAdministrationAudit(client, req.user, 'payroll_one_off_scheduled', {employee: id, branch: employee.branch_id, value: item, reason});
+      return {item};
+    });
+  }));
+
+  app.post(oneOffs + '/:id/decision', authenticate, run(req => {
+    const {decision, reviewed} = req.body ?? {};
+    const id = req.params.id;
+    if (!/^[a-f0-9-]{36}$/i.test(id) || !['apply','cancel'].includes(decision) ||
+        (decision === 'apply' && reviewed !== true)) {
+      throw new AdministrationError(400, 'Confirm the review before applying an item.');
+    }
+    return mutate(req, async client => {
+      await mayConfigure(client, req, 'payroll');
+      const {rows: [item]} = await client.query(
+        `SELECT q.*,q.payroll_month::text AS month,e.branch_id
+         FROM app_private.payroll_one_offs q JOIN public.employees e USING (employee_id)
+         WHERE q.id=$1 FOR UPDATE OF q`, [id],
+      );
+      if (!item || item.status !== 'pending') throw new AdministrationError(409, 'This payroll item is no longer pending.');
+      let previous = null;
+      if (decision === 'apply') {
+        const {rows: drafts} = await client.query(
+          `SELECT p.id,p.is_published,to_jsonb(p) AS record, a.status AS approval
+           FROM public.payroll p LEFT JOIN app_private.payroll_approvals a ON a.payroll_id=p.id
+           WHERE p.employee_id=$1 AND p.period >= $2::date AND p.period < $2::date + interval '1 month'
+           FOR UPDATE OF p`, [item.employee_id, item.month],
+        );
+        if (drafts.length !== 1) throw new AdministrationError(409, 'Generate or identify one payroll draft for this employee and month first.');
+        const draft = drafts[0];
+        const row = draft.record;
+        if (draft.is_published || draft.approval === 'approved' || row.is_paid || row.isPaid ||
+            row.is_finalized || row.finalized_at || ['paid','finalized','finalised','locked'].includes(String(row.status ?? '').toLowerCase())) {
+          throw new AdministrationError(409, 'This payroll is approved or finalized. Use payroll review or the payroll correction workflow.');
+        }
+        if (!oneOffComponents.has(item.component)) throw new AdministrationError(400, 'Unknown payroll component.');
+        previous = {component: item.component, amount: row[item.component]};
+        await client.query(`UPDATE public.payroll SET ${item.component}=$2,updated_at=now() WHERE id=$1`, [draft.id, item.amount]);
+        await client.query('DELETE FROM app_private.payroll_one_off_reviews WHERE payroll_id=$1', [draft.id]);
+      }
+      const status = decision === 'apply' ? 'applied' : 'cancelled';
+      await client.query(
+        "UPDATE app_private.payroll_one_offs SET status=$2,applied_at=CASE WHEN $2='applied' THEN now() END WHERE id=$1",
+        [id, status],
+      );
+      await writeAdministrationAudit(client, req.user, 'payroll_one_off_' + status, {
+        employee: item.employee_id, branch: item.branch_id, previous,
+        value: {id, status, component: item.component, amount: item.amount}, reason: item.reason,
+      });
+      return {ok: true, status};
+    });
+  }));
+
+  app.post(oneOffs + '/:id/review', authenticate, run(req => {
+    const id = req.params.id;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (!/^[a-f0-9-]{36}$/i.test(id) || !reason || reason.length > 400) {
+      throw new AdministrationError(400, 'Enter a review note.');
+    }
+    return mutate(req, async client => {
+      await mayConfigure(client, req, 'payroll');
+      const {rows: [item]} = await client.query(
+        `SELECT employee_id,payroll_month::text FROM app_private.payroll_one_offs WHERE id=$1 AND status='applied' FOR UPDATE`, [id],
+      );
+      if (!item) throw new AdministrationError(409, 'Apply the payroll item before reviewing it.');
+      const {rows: drafts} = await client.query(
+        `SELECT p.id,p.is_published,app_private.payroll_approval_snapshot(p) AS snapshot
+         FROM public.payroll p
+         WHERE p.employee_id=$1 AND p.period >= $2::date AND p.period < $2::date + interval '1 month'
+         FOR UPDATE`, [item.employee_id, item.payroll_month],
+      );
+      if (drafts.length !== 1 || drafts[0].is_published) {
+        throw new AdministrationError(409, 'The review requires one unreleased payroll record for this employee and month.');
+      }
+      const pending = await client.query(
+        "SELECT 1 FROM app_private.payroll_one_offs WHERE employee_id=$1 AND payroll_month=$2 AND status='pending' LIMIT 1",
+        [item.employee_id, item.payroll_month],
+      );
+      if (pending.rowCount) throw new AdministrationError(409, 'Apply or cancel the remaining pending items first.');
+      const draft = drafts[0];
+      await client.query(
+        `INSERT INTO app_private.payroll_one_off_reviews (payroll_id,snapshot,reviewed_by,reason)
+         VALUES ($1,$2,$3,$4) ON CONFLICT (payroll_id) DO UPDATE SET snapshot=excluded.snapshot,
+           reviewed_by=excluded.reviewed_by,reason=excluded.reason,reviewed_at=now()`,
+        [draft.id, draft.snapshot, req.user.username, reason],
+      );
+      await writeAdministrationAudit(client, req.user, 'payroll_one_off_review_recorded', {
+        employee: item.employee_id, value: {payroll_id: draft.id}, reason,
+      });
+      return {ok: true};
+    });
+  }));
+
+  const releasePath = '/api/administration/payslip-release';
+  const validMonth = month => typeof month === 'string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
+
+  app.get(releasePath, authenticate, run(async req => {
+    await mayConfigure(pool, req, 'payroll');
+    const month = req.query.month;
+    if (!validMonth(month)) throw new AdministrationError(400, 'Choose a payroll month.');
+    const {rows: [result]} = await pool.query(
+      `WITH state AS (
+        SELECT CASE
+          WHEN p.is_published AND (p.release_at IS NULL OR p.release_at <= now()) THEN 'released'
+          WHEN p.is_published THEN 'scheduled_legacy'
+          WHEN NOT app_private.payroll_one_offs_ready(p) THEN 'one_off_review'
+          WHEN (SELECT require_approval FROM app_private.payroll_policy_for_period(p.period))
+            AND NOT EXISTS (
+              SELECT 1 FROM app_private.payroll_approvals a WHERE a.payroll_id=p.id
+                AND a.status='approved' AND a.snapshot=app_private.payroll_approval_snapshot(p)
+            ) THEN 'approval'
+          ELSE 'ready' END AS status
+        FROM public.payroll p WHERE p.period >= $1::date AND p.period < $1::date + interval '1 month'
+      )
+      SELECT
+        (SELECT jsonb_build_object('release_at',release_at,'released_at',released_at,'scheduled_by',scheduled_by)
+         FROM public.payslip_release_schedules WHERE payroll_month=$1) AS schedule,
+        (SELECT enabled FROM app_private.administration_settings WHERE key='payslip_publishing') AS enabled,
+        count(*)::int AS total,
+        (count(*) FILTER (WHERE status='released'))::int AS released,
+        (count(*) FILTER (WHERE status='scheduled_legacy'))::int AS scheduled_legacy,
+        (count(*) FILTER (WHERE status='approval'))::int AS approval,
+        (count(*) FILTER (WHERE status='one_off_review'))::int AS one_off_review,
+        (count(*) FILTER (WHERE status='ready'))::int AS ready
+      FROM state`, [month + '-01'],
+    );
+    return result;
+  }));
+
+  app.post(releasePath, authenticate, run(req => {
+    const {month, release_at: release} = req.body ?? {};
+    if (!validMonth(month) || typeof release !== 'string' ||
+        !/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(release) || !Number.isFinite(Date.parse(release))) {
+      throw new AdministrationError(400, 'Choose a payroll month and a valid release time.');
+    }
+    return mutate(req, async client => {
+      await mayConfigure(client, req, 'payroll');
+      try {
+        const {rows: [data]} = await client.query(
+          "SELECT app_private.queue_monthly_payslip_release($1,$2,NULL,$3,$4) AS schedule",
+          [month + '-01', release, req.user.username, req.user.role],
+        );
+        return data.schedule;
+      } catch (error) {
+        if (['22023','23514','42501'].includes(error.code)) {
+          throw new AdministrationError(error.code === '42501' ? 403 : error.code === '22023' ? 400 : 409, error.message);
+        }
+        throw error;
+      }
+    });
   }));
 
   app.get('/api/administration/payroll-policy', authenticate, run(async req => {
     await mayConfigure(pool, req, 'payroll');
     const {rows} = await pool.query(
-      `SELECT id, effective_month::text, require_approval, lock_after_approval, normal_overtime_multiplier, reason, created_by, created_at
+      `SELECT id, effective_month::text, require_approval, lock_after_approval, normal_overtime_multiplier, overtime_payout_cutoff, shortage_waiver_threshold, reason, created_by, created_at
        FROM app_private.payroll_policy_versions ORDER BY effective_month DESC, id DESC LIMIT 100`,
     );
     return {versions: rows};
@@ -685,6 +1022,13 @@ export function registerAdministrationRoutes(app, pool, authenticate) {
         !Number.isFinite(requestedRate) || requestedRate < 1.5 || requestedRate > 5)) {
       throw new AdministrationError(400, 'Choose a normal overtime multiplier between 1.50 and 5.00.');
     }
+    const cutoff = req.body?.overtime_payout_cutoff;
+    const waiver = req.body?.shortage_waiver_threshold;
+    const validAmount = (amount, min, max) => amount === undefined ||
+      (typeof amount === 'number' && Number.isFinite(amount) && amount >= min && amount <= max);
+    if (!validAmount(cutoff, 0, 5) || !validAmount(waiver, 10, 99999999.99)) {
+      throw new AdministrationError(400, 'Overtime cutoff must be RM0–RM5 and the short-hours waiver must be at least RM10.');
+    }
     return mutate(req, async client => {
       await mayConfigure(client, req, 'payroll');
       await client.query("SELECT pg_advisory_xact_lock(hashtext('kursus-payroll-policy'))");
@@ -694,11 +1038,12 @@ export function registerAdministrationRoutes(app, pool, authenticate) {
         [effective],
       );
       if (!windows[0].allowed) throw new AdministrationError(400, 'Choose a future payroll month.');
-      const {rows: previous} = await client.query('SELECT *, app_private.normal_overtime_rate($1) AS normal_overtime_multiplier FROM app_private.payroll_policy_for_period($1)', [effective]);
+      const {rows: previous} = await client.query('SELECT p.*,t.*,app_private.normal_overtime_rate($1) AS normal_overtime_multiplier FROM app_private.payroll_policy_for_period($1) p CROSS JOIN app_private.payroll_thresholds($1) t', [effective]);
       const {rows} = await client.query(
-        `INSERT INTO app_private.payroll_policy_versions (effective_month,require_approval,lock_after_approval,reason,created_by,normal_overtime_multiplier)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,effective_month::text,require_approval,lock_after_approval,normal_overtime_multiplier,reason,created_by,created_at`,
-        [effective, requireApproval, lockAfterApproval, reason, req.user.username, requestedRate ?? previous[0].normal_overtime_multiplier],
+        `INSERT INTO app_private.payroll_policy_versions (effective_month,require_approval,lock_after_approval,reason,created_by,normal_overtime_multiplier,overtime_payout_cutoff,shortage_waiver_threshold)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,effective_month::text,require_approval,lock_after_approval,normal_overtime_multiplier,overtime_payout_cutoff,shortage_waiver_threshold,reason,created_by,created_at`,
+        [effective, requireApproval, lockAfterApproval, reason, req.user.username, requestedRate ?? previous[0].normal_overtime_multiplier,
+          cutoff ?? previous[0].overtime_payout_cutoff, waiver ?? previous[0].shortage_waiver_threshold],
       );
       await writeAdministrationAudit(client, req.user, 'payroll_policy_scheduled', {previous: previous[0], value: rows[0], reason});
       return {version: rows[0]};
@@ -737,6 +1082,7 @@ export function registerAdministrationRoutes(app, pool, authenticate) {
       const {rows} = await client.query(
         `SELECT p.employee_id, p.period::text, p.is_published, to_jsonb(p) AS record,
            app_private.payroll_approval_snapshot(p) AS snapshot,
+           app_private.payroll_one_offs_ready(p) AS one_offs_ready,
            (SELECT branch_id FROM public.employees WHERE employee_id=p.employee_id) AS branch_id,
            (SELECT a.branch_id FROM app_private.salary_report_branch_assignments a
             WHERE a.employee_id=p.employee_id AND a.period=date_trunc('month',p.period)::date) AS assigned_branch_id
@@ -750,6 +1096,9 @@ export function registerAdministrationRoutes(app, pool, authenticate) {
       if (payroll.is_published || row.is_paid === true || row.isPaid === true || row.is_finalized === true ||
           row.finalized_at || ['paid','finalized','finalised','locked'].includes(String(row.status ?? '').toLowerCase())) {
         throw new AdministrationError(409, 'Finalized or published payroll is protected.');
+      }
+      if (decision === 'approve' && !payroll.one_offs_ready) {
+        throw new AdministrationError(409, 'Apply or cancel pending one-off items and record the draft review before approval.');
       }
       const previous = await client.query('SELECT status FROM app_private.payroll_approvals WHERE payroll_id=$1', [id]);
       if (decision === 'reopen' && previous.rows[0]?.status !== 'approved') {

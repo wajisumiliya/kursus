@@ -313,6 +313,16 @@ test('KURSUS administration migrates safely and enforces live account, branch, a
     await assert.rejects(pool.query("UPDATE public.attendance SET status='Absent' WHERE id='previous-assignment'"), {code: '42501'});
     await patch(modulePath, root, {settings: {attendance_editing_enabled: true, attendance_printing_enabled: true}});
     await pool.query("INSERT INTO public.attendance (employee_id,branch_id,attendance_date,status) VALUES ('TEST001','OLD','2026-11-02','Present') ON CONFLICT (employee_id,attendance_date) DO UPDATE SET status=excluded.status");
+    await patch(modulePath, root, {settings: {salary_settings_maintenance_enabled: false,
+      salary_reports_enabled: false, bank_salary_export_enabled: false}});
+    await request('/api/reports/salary', {token: admin, status: 403});
+    await request('/api/reports/salary/branch-assignments', {token: admin, status: 403});
+    await request('/api/admin/bank-export-permission', {token: admin, status: 403});
+    await request('/api/data/employee_salary_defaults', {token: admin});
+    await patch('/api/data/employee_salary_defaults?employee_id=eq.TEST001', admin, {basic_salary: 3200}, 403);
+    await assert.rejects(pool.query("UPDATE public.employee_salary_defaults SET inc_details='manual' WHERE employee_id='TEST001'"), {code: '42501'});
+    await patch(modulePath, root, {settings: {bank_salary_export_enabled: true}});
+    await request('/api/admin/bank-export-permission', {token: admin});
     await request('/api/attendance-sheet/print-permission', {token: admin});
     await patch(base + '/settings', root, {settings: {branch_login: false, employee_login: false}});
     await request('/api/auth/me', {token: employee, status: 403});
@@ -372,7 +382,15 @@ test('KURSUS administration migrates safely and enforces live account, branch, a
     await post(base + '/payroll-policy', root, {...policy, effective_month: dates.current_month}, 400);
     await patch(base + '/settings?group=payroll', root, {settings: {payroll_require_approval: false}});
     await post(base + '/payroll-policy', root, {...policy, normal_overtime_multiplier: 1.25}, 400);
-    await post(base + '/payroll-policy', root, {...policy, normal_overtime_multiplier: 1.75});
+    await post(base + '/payroll-policy', root, {...policy, overtime_payout_cutoff: 6}, 400);
+    await post(base + '/payroll-policy', root, {...policy, shortage_waiver_threshold: 9}, 400);
+    await post(base + '/payroll-policy', root, {...policy, normal_overtime_multiplier: 1.75,
+      overtime_payout_cutoff: 2.5, shortage_waiver_threshold: 15});
+    const getRules = month => request('/api/payroll-rules/normal-overtime?month=' + month, {token: admin});
+    assert.deepEqual(await getRules(dates.current_month),
+      {multiplier: 1.5, overtime_payout_cutoff: 5, shortage_waiver_threshold: 10});
+    assert.deepEqual(await getRules(dates.future),
+      {multiplier: 1.75, overtime_payout_cutoff: 2.5, shortage_waiver_threshold: 15});
     assert.equal((await request('/api/payroll-rules/normal-overtime?month=' + dates.future, {token: admin})).multiplier, 1.75);
     assert.equal((await request('/api/payroll-rules/normal-overtime?month=' + dates.current_month, {token: admin})).multiplier, 1.5);
     await assert.rejects(pool.query(
@@ -383,14 +401,118 @@ test('KURSUS administration migrates safely and enforces live account, branch, a
     await post(base + '/payroll-policy', root, policy);
 
     const versions = (await request(base + '/payroll-policy', {token: root})).versions;
+    assert.equal(Number(versions[0].overtime_payout_cutoff), 2.5);
+    assert.equal(Number(versions[0].shortage_waiver_threshold), 15);
     assert.equal(versions[0].effective_month, dates.future + '-01');
     await assert.rejects(
       pool.query("UPDATE public.payroll SET is_published=true WHERE employee_id='TEST001' AND period=$1", [dates.future + '-01']),
       {code: '23514'},
     );
-    const events = (await request(base + '/audit', {token: root})).events;
+    const overtimeRulesPath = base + '/overtime-rules';
+    const companyRule = {employee_id: null, effective_month: dates.future, multiplier: 2, reason: 'Company adjustment'};
+    const employeeRule = {...companyRule, employee_id: 'TEST001', multiplier: 2.5, reason: 'Employee exception'};
+    await post(overtimeRulesPath, admin, companyRule, 403);
+    await post(overtimeRulesPath, root, {...companyRule, effective_month: dates.current_month}, 400);
+    await post(overtimeRulesPath, root, companyRule);
+    await post(overtimeRulesPath, root, employeeRule);
+    const resolved = await request('/api/payroll-rules/normal-overtime?month=' + dates.future +
+      '&employee_id=TEST001&employee_id=TEST002', {token: admin});
+    assert.equal(resolved.multiplier, 2);
+    assert.deepEqual(resolved.employee_multipliers, {TEST001: 2.5, TEST002: 2});
+    const ruleHistory = await request(overtimeRulesPath, {token: root});
+    assert.equal(ruleHistory.versions.length, 2);
+    assert.ok(ruleHistory.employees.some(item => item.employee_id === 'TEST001'));
+    await assert.rejects(pool.query("UPDATE public.payroll SET overtime_multiplier_applied=2 WHERE employee_id='TEST001' AND period=$1",
+      [dates.future + '-01']), /overtime rule has changed/);
+    await pool.query("UPDATE public.payroll SET overtime_multiplier_applied=2.5 WHERE employee_id='TEST001' AND period=$1", [dates.future + '-01']);
+    await post(overtimeRulesPath, root, {...employeeRule, multiplier: null, reason: 'Return to company rate'});
+    assert.deepEqual((await request('/api/payroll-rules/normal-overtime?month=' + dates.future +
+      '&employee_id=TEST001', {token: admin})).employee_multipliers, {TEST001: 2});
+    assert.equal((await getRules(dates.current_month)).multiplier, 1.5);
+    const allowancesPath = base + '/recurring-allowances';
+    const companyAllowance = {employee_id: null, effective_month: dates.future, component: 'elaun_makanan',
+      amount: 100, reason: 'Company meal allowance'};
+    await post(allowancesPath, admin, companyAllowance, 403);
+    await post(allowancesPath, root, companyAllowance, 403);
+    await patch(modulePath, root, {settings: {salary_settings_maintenance_enabled: true}});
+    await post(allowancesPath, root, {...companyAllowance, component: 'epf_employee'}, 400);
+    await post(allowancesPath, root, {...companyAllowance, effective_month: dates.current_month}, 400);
+    await post(allowancesPath, root, companyAllowance);
+    const employeeAllowance = {...companyAllowance, employee_id: 'TEST001', amount: 0, reason: 'Employee exception'};
+    await post(allowancesPath, root, employeeAllowance);
+    const allowanceRules = month => request('/api/payroll-rules/normal-overtime?month=' + month +
+      '&employee_id=TEST001&employee_id=TEST002', {token: admin});
+    assert.ok(Object.hasOwn((await allowanceRules(dates.current_month)).employee_default_allowances.TEST001, 'elaun_makanan'));
+    assert.deepEqual((await allowanceRules(dates.current_month)).employee_allowances, {TEST001: {}, TEST002: {}});
+    assert.deepEqual((await allowanceRules(dates.future)).employee_allowances,
+      {TEST001: {elaun_makanan: 0}, TEST002: {elaun_makanan: 100}});
+    await post(allowancesPath, root, {...employeeAllowance, amount: null, reason: 'Apply company meal allowance'});
+    assert.deepEqual((await allowanceRules(dates.future)).employee_allowances,
+      {TEST001: {elaun_makanan: 100}, TEST002: {elaun_makanan: 100}});
+    await post(allowancesPath, root, {...companyAllowance, amount: null, reason: 'Restore salary defaults'});
+    assert.deepEqual((await allowanceRules(dates.future)).employee_allowances, {TEST001: {}, TEST002: {}});
+    assert.equal((await request(allowancesPath, {token: root})).versions.length, 4);
+    const itemsPath = base + '/payroll-one-offs';
+    const bonus = {employee_id: 'TEST001', month: dates.future, component: 'bonus', amount: 140.5, reason: 'Approved bonus'};
+    await post(itemsPath, admin, bonus, 403);
+    const item = (await post(itemsPath, root, bonus)).item;
+    await post(itemsPath, root, bonus, 409);
+    assert.equal((await pool.query("SELECT bonus FROM public.payroll WHERE employee_id='TEST001' AND period=$1",
+      [dates.future + '-01'])).rows[0].bonus, null);
+    await post(itemsPath + '/' + item.id + '/decision', root, {decision: 'apply'}, 400);
+    await post(itemsPath + '/' + item.id + '/decision', root, {decision: 'apply', reviewed: true});
+    assert.equal(Number((await pool.query("SELECT bonus FROM public.payroll WHERE employee_id='TEST001' AND period=$1",
+      [dates.future + '-01'])).rows[0].bonus), 140.5);
+    await post(itemsPath + '/' + item.id + '/decision', root, {decision: 'apply', reviewed: true}, 409);
+    const draftWithOneOff = (await pool.query(
+      "SELECT id FROM public.payroll WHERE employee_id='TEST001' AND period=$1", [dates.future + '-01'],
+    )).rows[0].id;
+    const reviewPath = base + '/payroll-review/' + draftWithOneOff;
+    await patch(reviewPath, admin, {decision: 'approve'}, 409);
+    await assert.rejects(pool.query('UPDATE public.payroll SET is_published=true WHERE id=$1', [draftWithOneOff]), {code: '23514'});
+    await post(itemsPath + '/' + item.id + '/review', root, {reason: 'Checked deductions and tax'});
+    const readiness = async () => (await pool.query(
+      'SELECT app_private.payroll_one_offs_ready(p) AS ready FROM public.payroll p WHERE id=$1', [draftWithOneOff],
+    )).rows[0].ready;
+    assert.equal(await readiness(), true);
+    await pool.query('UPDATE public.payroll SET pcb=pcb+1 WHERE id=$1', [draftWithOneOff]);
+    assert.equal(await readiness(), false);
+    await patch(reviewPath, admin, {decision: 'approve'}, 409);
+    await post(itemsPath + '/' + item.id + '/review', root, {reason: 'Checked revised tax'});
+    await patch(reviewPath, admin, {decision: 'approve'});
+    const pendingCommission = (await post(itemsPath, root, {...bonus, component: 'commission'})).item;
+    const releasePath = base + '/payslip-release';
+    const releaseAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    await request(releasePath + '?month=' + dates.future, {token: admin, status: 403});
+    const releaseOverview = await request(releasePath + '?month=' + dates.future, {token: root});
+    assert.ok(releaseOverview.one_off_review >= 1);
+    const oneOffSchedule = await post(releasePath, root, {month: dates.future, release_at: releaseAt});
+    assert.equal(oneOffSchedule.released, false);
+    const legacyQueue = await post('/api/data/rpc/schedule_monthly_payslip_release', admin, {
+      p_payroll_month: dates.future + '-01', p_release_at: releaseAt, p_increment_employees: [],
+    });
+    assert.equal(legacyQueue.schedule_id, oneOffSchedule.schedule_id);
+    assert.equal((await pool.query('SELECT is_published FROM public.payroll WHERE id=$1', [draftWithOneOff])).rows[0].is_published, false);
+    await pool.query("UPDATE public.payslip_release_schedules SET release_at=now()-interval '5 minutes' WHERE id=$1",
+      [oneOffSchedule.schedule_id]);
+    await pool.query('SELECT public.release_due_payslips($1)', [oneOffSchedule.schedule_id]);
+    const isReleased = async () => (await pool.query(
+      'SELECT is_published FROM public.payroll WHERE id=$1', [draftWithOneOff],
+    )).rows[0].is_published;
+    assert.equal(await isReleased(), false);
+    await post(itemsPath + '/' + pendingCommission.id + '/decision', root, {decision: 'cancel'});
+    await pool.query('SELECT public.release_due_payslips($1)', [oneOffSchedule.schedule_id]);
+    assert.equal(await isReleased(), true);
+    const archived = (await post(itemsPath, root, {...bonus, month: '2026-11'})).item;
+    await post(itemsPath + '/' + archived.id + '/decision', root, {decision: 'apply', reviewed: true}, 409);
+    await post(itemsPath + '/' + archived.id + '/decision', root, {decision: 'cancel'});
+    assert.deepEqual(new Set((await request(itemsPath, {token: root})).items.map(item => item.status)),
+      new Set(['applied', 'cancelled']));
+    const recentEvents = (await request(base + '/audit', {token: root})).events;
+    assert.ok(recentEvents.some(event => event.operation === 'overtime_rule_scheduled'));
+    const {rows: events} = await pool.query('SELECT operation, previous_value, new_value FROM app_private.administration_audit');
     for (const operation of ['login_failed', 'admin_delegation_change', 'attendance_submit', 'attendance_approve',
-      'attendance_reopen', 'branch_update', 'employee_transfer', 'payroll_create', 'payslip_publish', 'payroll_approve', 'payroll_reopen', 'payroll_policy_scheduled']) {
+      'attendance_reopen', 'branch_update', 'employee_transfer', 'payroll_create', 'payslip_publish', 'payroll_approve', 'payroll_reopen', 'payroll_policy_scheduled', 'overtime_rule_scheduled', 'recurring_allowance_scheduled', 'payroll_one_off_applied', 'payroll_one_off_review_recorded', 'payslip_release_scheduled']) {
       assert.ok(events.some(event => event.operation === operation), 'Missing audit: ' + operation);
     }
     assert.ok(!JSON.stringify(events).includes(resetPassword));

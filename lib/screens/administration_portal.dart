@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../services/app_service.dart';
 import '../services/neon_api.dart';
@@ -44,6 +45,9 @@ const _settings = <String, _Setting>{
 };
 
 const _moduleSettings = <String, _Setting>{
+  'salary_settings_maintenance_enabled': _Setting('Maintain salary settings', 'Allow changes to salary defaults. Payroll can still read existing settings.'),
+  'salary_reports_enabled': _Setting('Use the salary reports module', 'Allow salary report queries, exports, and report-specific adjustments.'),
+  'bank_salary_export_enabled': _Setting('Export bank salary files', 'Allow RHB salary export. Statutory exports remain available.'),
   'attendance_entry_enabled': _Setting('Create attendance records', 'Allow new attendance rows, including imports and roster-driven entries.'),
   'attendance_editing_enabled': _Setting('Edit attendance records', 'Allow changes to existing attendance details. Review and submission remain available.'),
   'roster_maintenance_enabled': _Setting('Maintain shift rosters', 'Allow adding, editing, and removing daily and monthly roster rows.'),
@@ -119,9 +123,14 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
     _Destination('Login and Access Control', Icons.lock_outline),
     _Destination('Module Control', Icons.toggle_on_outlined),
     _Destination('Payroll Controls', Icons.tune_outlined),
+    _Destination('Check Payroll Rules', Icons.search),
+    _Destination('Overtime Rules', Icons.more_time_outlined),
+    _Destination('Recurring Allowances', Icons.account_balance_wallet_outlined),
+    _Destination('One-off Payroll Items', Icons.playlist_add_outlined),
     _Destination('Payroll Configuration', Icons.calendar_month_outlined),
     _Destination('Attendance Review', Icons.fact_check_outlined),
     _Destination('Payroll Review', Icons.verified_outlined),
+    _Destination('Payslip Release', Icons.schedule_send_outlined),
     _Destination('System Audit Logs', Icons.receipt_long_outlined),
     _Destination('Database Health', Icons.storage_outlined),
     _Destination('My Profile', Icons.person_outline),
@@ -165,15 +174,23 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 860;
     final pages = [
-      const _HealthPage(dashboard: true),
+      _OwnerDashboard(onOpen: (label) {
+        final index = destinations.indexWhere((destination) => destination.label == label);
+        if (index >= 0) setState(() => selected = index);
+      }),
       const _AccountsPage(),
       const BranchAdministrationPage(),
       AdministrationSettingsPage(key: _configuration),
       AdministrationSettingsPage(key: _configuration, modules: true),
       AdministrationSettingsPage(key: _configuration, payroll: true),
+      const _CheckPayrollRulesPage(),
+      const _RecurringPayRulesPage(),
+      const _RecurringPayRulesPage(allowances: true),
+      const _OneOffPayrollPage(),
       const PayrollPolicyPage(),
       const AttendanceReviewPage(),
       const PayrollReviewPage(),
+      const _PayslipReleasePage(),
       const _AuditPage(),
       const _HealthPage(),
       const _ProfilePage(),
@@ -691,6 +708,669 @@ class _AttendanceReviewPageState extends State<AttendanceReviewPage> {
       );
 }
 
+class _CheckPayrollRulesPage extends StatefulWidget {
+  const _CheckPayrollRulesPage();
+
+  @override
+  State<_CheckPayrollRulesPage> createState() => _CheckPayrollRulesPageState();
+}
+
+class _CheckPayrollRulesPageState extends State<_CheckPayrollRulesPage> {
+  late final _directory = NeonApi.jsonRequest('/api/administration/overtime-rules', method: 'GET');
+  Future<Map<String, dynamic>>? _rules;
+  String? _employee;
+  DateTime _month = DateTime.now().toUtc().add(const Duration(hours: 8));
+  static const _names = {
+    'elaun_kedatangan': 'Attendance allowance',
+    'elaun_perkhidmatan': 'Service allowance',
+    'elaun_kerajinan': 'Diligence allowance',
+    'elaun_makanan': 'Meal allowance',
+  };
+
+  Future<void> _pickMonth() async {
+    final picked = await showDatePicker(context: context, initialDate: _month,
+      firstDate: DateTime(2000), lastDate: DateTime(2099, 12, 31),
+      helpText: 'Choose a date in the payroll month');
+    if (picked != null && mounted) setState(() {
+      _month = picked;
+      _rules = null;
+    });
+  }
+
+  void _check() {
+    final employee = _employee;
+    if (employee == null) return;
+    final query = Uri(queryParameters: {
+      'month': DateFormat('yyyy-MM').format(_month), 'employee_id': employee,
+    }).query;
+    setState(() => _rules = NeonApi.jsonRequest('/api/payroll-rules/normal-overtime?$query', method: 'GET'));
+  }
+
+  String _money(Object? amount) => amount is num
+      ? 'RM ${amount.toStringAsFixed(2)}' : 'No salary default recorded';
+
+  @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(24), children: [
+    Text('Check the rules for an employee', style: Theme.of(context).textTheme.headlineSmall),
+    const Text('See the settings used when calculating a draft for a selected month. Open a saved payslip to see amounts already paid.'),
+    const SizedBox(height: 16),
+    FutureBuilder<Map<String, dynamic>>(
+      future: _directory,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Text('${snapshot.error}');
+        if (!snapshot.hasData) return const LinearProgressIndicator();
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: DropdownMenu<String>(
+            expandedInsets: EdgeInsets.zero, enableFilter: true, enableSearch: true,
+            label: const Text('Search employee by name or ID'),
+            dropdownMenuEntries: [
+              for (final row in (snapshot.data!['employees'] as List).whereType<Map>())
+                DropdownMenuEntry(value: '${row['employee_id']}',
+                  label: "${row['name']} · ${row['employee_id']} · ${row['branch_id']}"),
+            ],
+            onSelected: (id) => setState(() {
+              _employee = id;
+              _rules = null;
+            }),
+          )),
+          const SizedBox(height: 12),
+          Wrap(spacing: 12, runSpacing: 8, children: [
+            OutlinedButton.icon(onPressed: _pickMonth,
+              icon: const Icon(Icons.calendar_month), label: Text(DateFormat('MMMM yyyy').format(_month))),
+            FilledButton.icon(onPressed: _employee == null ? null : _check,
+              icon: const Icon(Icons.search), label: const Text('Show rules')),
+          ]),
+        ]);
+      },
+    ),
+    if (_rules != null) FutureBuilder<Map<String, dynamic>>(
+      future: _rules,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) return const LinearProgressIndicator();
+        if (snapshot.hasError) return Text('${snapshot.error}');
+        final data = snapshot.data!;
+        final employee = _employee;
+        final overrides = (data['employee_allowances'] as Map?)?[employee] as Map? ?? const {};
+        final defaults = (data['employee_default_allowances'] as Map?)?[employee] as Map? ?? const {};
+        final multiplier = (data['employee_multipliers'] as Map)[employee];
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const SizedBox(height: 16),
+          Card(child: Column(children: [
+            ListTile(title: const Text('Normal overtime multiplier'), trailing: Text('×$multiplier'),
+              subtitle: Text("Company rate ×${data['multiplier']}")),
+            ListTile(title: const Text('Daily overtime payout cutoff'),
+              trailing: Text(_money(data['overtime_payout_cutoff']))),
+            ListTile(title: const Text('Monthly short-hours waiver'),
+              trailing: Text(_money(data['shortage_waiver_threshold']))),
+          ])),
+          Card(child: Column(children: [
+            for (final entry in _names.entries) ListTile(
+              title: Text(entry.value),
+              subtitle: Text(overrides.containsKey(entry.key) ? 'Scheduled allowance rule' : 'Employee salary default'),
+              trailing: Text(_money(overrides[entry.key] ?? defaults[entry.key])),
+            ),
+          ])),
+          const Text('Attendance allowance still depends on eligibility. One-off payroll items can be checked in their own page.'),
+        ]);
+      },
+    ),
+  ]);
+}
+
+class _RecurringPayRulesPage extends StatefulWidget {
+  const _RecurringPayRulesPage({this.allowances = false});
+
+  final bool allowances;
+
+  @override
+  State<_RecurringPayRulesPage> createState() => _RecurringPayRulesPageState();
+}
+
+class _RecurringPayRulesPageState extends State<_RecurringPayRulesPage> {
+  static const _components = {
+    'elaun_kedatangan': 'Attendance allowance (Elaun Kedatangan)',
+    'elaun_perkhidmatan': 'Service allowance (Elaun Perkhidmatan)',
+    'elaun_kerajinan': 'Diligence allowance (Elaun Kerajinan)',
+    'elaun_makanan': 'Meal allowance (Elaun Makanan)',
+  };
+
+  String get endpoint => widget.allowances
+      ? '/api/administration/recurring-allowances'
+      : '/api/administration/overtime-rules';
+  String _component = 'elaun_kedatangan';
+  late var _data = NeonApi.jsonRequest(endpoint, method: 'GET');
+  final _form = GlobalKey<FormState>();
+  late final _amount = TextEditingController(text: widget.allowances ? '' : '1.50');
+  final _reason = TextEditingController();
+  bool _oneEmployee = false;
+  bool _restoreDefault = false;
+  bool _busy = false;
+  String? _employee;
+  DateTime? _month;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _chooseMonth() async {
+    final today = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final first = DateTime(today.year, today.month + 1);
+    final date = await showDatePicker(context: context, initialDate: _month ?? first,
+        firstDate: first, lastDate: DateTime(2099, 12, 31),
+        helpText: 'Choose a date in the first payroll month affected');
+    if (date != null && mounted) setState(() => _month = date);
+  }
+
+  Future<void> _review(Map<String, String> employees) async {
+    if (!_form.currentState!.validate()) return;
+    if (_month == null || (_oneEmployee && !employees.containsKey(_employee))) {
+      _showError(context, 'Choose an effective month and, for an individual rule, select an employee.');
+      return;
+    }
+    final month = DateFormat('yyyy-MM').format(_month!);
+    final employee = _oneEmployee ? _employee : null;
+    final rate = _restoreDefault ? null : double.tryParse(_amount.text.trim());
+    final reason = _reason.text.trim();
+    final scope = employee == null ? 'All employees using the company default' : employees[employee]!;
+    setState(() => _busy = true);
+    try {
+      final query = Uri(queryParameters: {'month': month, if (employee != null) 'employee_id': employee}).query;
+      final rules = widget.allowances
+          ? <String, dynamic>{}
+          : await NeonApi.jsonRequest('/api/payroll-rules/normal-overtime?$query', method: 'GET');
+      if (!mounted) return;
+      final previous = widget.allowances ? null
+          : employee == null ? rules['multiplier'] : (rules['employee_multipliers'] as Map)[employee];
+      String example(num value) => (2600 / 26 / 7.5 * value).toStringAsFixed(2);
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(widget.allowances ? 'Review allowance change' : 'Review overtime change'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(scope, style: Theme.of(context).textTheme.titleMedium),
+            Text('Starts ${DateFormat('MMMM yyyy').format(_month!)}'),
+            const SizedBox(height: 12),
+            if (widget.allowances) ...[
+              Text(_components[_component]!),
+              Text(rate == null ? 'Restore the default for this scope.'
+                  : 'Set the monthly allowance to RM ${rate.toStringAsFixed(2)}.'),
+              if (_component == 'elaun_kedatangan')
+                const Text('The employee must still qualify under the attendance allowance rules.'),
+            ] else
+              Text(rate == null
+                  ? 'Restore the default rate for this scope.'
+                  : 'Normal overtime changes from ×$previous to ×${rate.toStringAsFixed(2)}.'),
+            if (rate != null && previous is num)
+              Text('Example using RM2,600 basic salary and 7.5 required hours. One approved hour changes from RM ${example(previous)} to RM ${example(rate)} before the payout cutoff.'),
+            if (employee == null) const Text('Individual employee rules still take priority.'),
+            const SizedBox(height: 12),
+            const Text('Generate or recalculate draft payroll for that month to apply the rule. Finalized payroll stays as recorded.'),
+            Text('Reason • $reason'),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Back')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Schedule change')),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+      await NeonApi.jsonRequest(endpoint, body: {
+        'employee_id': employee, 'effective_month': month, 'reason': reason,
+        if (widget.allowances) ...{'component': _component, 'amount': rate}
+        else 'multiplier': rate,
+      });
+      if (!mounted) return;
+      setState(() {
+        _reason.clear();
+        _data = NeonApi.jsonRequest(endpoint, method: 'GET');
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Change scheduled.')));
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+    future: _data,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('${snapshot.error}'),
+          TextButton(onPressed: () => setState(() => _data = NeonApi.jsonRequest(endpoint, method: 'GET')),
+              child: const Text('Retry')),
+        ]));
+      }
+      final data = snapshot.data;
+      if (data == null) return const Center(child: CircularProgressIndicator());
+      final employees = <String, String>{
+        for (final row in (data['employees'] as List).whereType<Map>())
+          '${row['employee_id']}': "${row['name']} · ${row['employee_id']} · ${row['branch_id']}",
+      };
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          Align(alignment: Alignment.topLeft, child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Card(child: Padding(padding: const EdgeInsets.all(24), child: Form(
+              key: _form,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(widget.allowances ? 'Change a monthly allowance' : 'Change normal overtime pay', style: Theme.of(context).textTheme.headlineSmall),
+                Text(widget.allowances
+                  ? 'Set a future allowance amount for the company or one employee.'
+                  : 'Set a future rate for everyone using the company rate, or make an exception for one employee.'),
+                const SizedBox(height: 20),
+                Wrap(spacing: 8, children: [
+                  ChoiceChip(label: const Text('Company default'), selected: !_oneEmployee,
+                    onSelected: _busy ? null : (_) => setState(() => _oneEmployee = false)),
+                  ChoiceChip(label: const Text('One employee'), selected: _oneEmployee,
+                    onSelected: _busy ? null : (_) => setState(() => _oneEmployee = true)),
+                ]),
+                if (_oneEmployee) Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: DropdownMenu<String>(
+                    expandedInsets: EdgeInsets.zero, enabled: !_busy, initialSelection: _employee, enableFilter: true, enableSearch: true,
+                    label: const Text('Search employee by name or ID'),
+                    dropdownMenuEntries: [
+                      for (final entry in employees.entries) DropdownMenuEntry(value: entry.key, label: entry.value),
+                    ],
+                    onSelected: (value) => setState(() => _employee = value),
+                  ),
+                ),
+                if (widget.allowances) Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _component,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Allowance'),
+                    items: [
+                      for (final item in _components.entries)
+                        DropdownMenuItem(value: item.key, child: Text(item.value, overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: _busy ? null : (value) => setState(() => _component = value!),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _chooseMonth, icon: const Icon(Icons.calendar_month),
+                  label: Text(_month == null ? 'Choose effective payroll month' : DateFormat('MMMM yyyy').format(_month!)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(widget.allowances
+                      ? (_oneEmployee ? 'Use the company or salary default' : 'Use existing salary defaults')
+                      : (_oneEmployee ? 'Use the company rate' : 'Restore the payroll policy rate')),
+                  value: _restoreDefault,
+                  onChanged: _busy ? null : (value) => setState(() => _restoreDefault = value),
+                ),
+                if (!_restoreDefault) TextFormField(
+                  enabled: !_busy, controller: _amount,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: widget.allowances ? 'Monthly amount (RM)' : 'Pay multiplier',
+                    helperText: widget.allowances ? 'Enter 0 to set this allowance to zero.'
+                        : 'For example, 2.00 means two times the normal hourly rate.',
+                  ),
+                  validator: (value) {
+                    final rate = double.tryParse(value?.trim() ?? '');
+                    if (widget.allowances) {
+                      return rate != null && rate.isFinite && rate >= 0 && rate <= 9999999999.99
+                          ? null : 'Enter a valid amount in RM.';
+                    }
+                    return rate != null && rate.isFinite && rate >= 1.5 && rate <= 5
+                        ? null : 'Enter a rate from 1.50 to 5.00.';
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  enabled: !_busy, controller: _reason, maxLength: 400,
+                  decoration: const InputDecoration(labelText: 'Reason for the change'),
+                  validator: (value) => value?.trim().isNotEmpty == true ? null : 'Enter a reason.',
+                ),
+                FilledButton.icon(onPressed: _busy ? null : () => _review(employees),
+                  icon: const Icon(Icons.fact_check_outlined), label: const Text('Preview change')),
+              ]),
+            ))),
+          )),
+          const SizedBox(height: 24),
+          Text('Scheduled changes', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          if ((data['versions'] as List).isEmpty) const Text('No changes scheduled.'),
+          for (final row in (data['versions'] as List).whereType<Map>())
+            Card(child: ListTile(
+              title: Text(row['employee_id'] == null ? 'Company rate' : "${row['employee_name']} · ${row['employee_id']}"),
+              subtitle: Text(widget.allowances
+                ? "${_components[row['component']]} · ${row['effective_month']} · ${row['reason']}"
+                : "${row['effective_month']} · ${row['reason']} · ${row['created_by']}"),
+              trailing: Text(widget.allowances
+                ? (row['amount'] == null ? 'Use default' : "RM ${row['amount']}")
+                : (row['multiplier'] == null ? 'Use default' : "×${row['multiplier']}")),
+            )),
+        ],
+      );
+    },
+  );
+}
+
+class _OneOffPayrollPage extends StatefulWidget {
+  const _OneOffPayrollPage();
+
+  @override
+  State<_OneOffPayrollPage> createState() => _OneOffPayrollPageState();
+}
+
+class _OneOffPayrollPageState extends State<_OneOffPayrollPage> {
+  static const _path = '/api/administration/payroll-one-offs';
+  static const _labels = {
+    'bonus': 'Bonus',
+    'commission': 'Commission',
+    'advance': 'Salary advance deduction',
+  };
+  late var _data = NeonApi.jsonRequest(_path, method: 'GET');
+  bool _busy = false;
+
+  void _reload() => setState(() => _data = NeonApi.jsonRequest(_path, method: 'GET'));
+
+  Future<void> _schedule(Map<String, String> employees) async {
+    final today = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final form = GlobalKey<FormState>();
+    String? employee;
+    var component = 'bonus';
+    var month = today;
+    var amount = 0.0;
+    var reason = '';
+    final item = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, change) => AlertDialog(
+        title: const Text('Schedule a one-off payroll item'),
+        content: SizedBox(width: 480, child: SingleChildScrollView(child: Form(
+          key: form,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownMenu<String>(
+              expandedInsets: EdgeInsets.zero, enableFilter: true, enableSearch: true,
+              label: const Text('Search employee by name or ID'),
+              dropdownMenuEntries: [
+                for (final entry in employees.entries) DropdownMenuEntry(value: entry.key, label: entry.value),
+              ],
+              onSelected: (value) => change(() => employee = value),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: component,
+              decoration: const InputDecoration(labelText: 'Payroll item'),
+              items: [
+                for (final entry in _labels.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              ],
+              onChanged: (value) => change(() => component = value!),
+            ),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.calendar_month),
+              label: Text(DateFormat('MMMM yyyy').format(month)),
+              onPressed: () async {
+                final picked = await showDatePicker(context: context, initialDate: month,
+                    firstDate: DateTime(2000), lastDate: DateTime(2099, 12, 31),
+                    helpText: 'Choose a date in the payroll month');
+                if (picked != null && context.mounted) change(() => month = picked);
+              },
+            ),
+            TextFormField(
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Amount (RM)'),
+              validator: (value) {
+                final parsed = double.tryParse(value?.trim() ?? '');
+                return parsed != null && parsed.isFinite && parsed >= 0 && parsed <= 9999999999.99
+                    ? null : 'Enter a valid amount.';
+              },
+              onSaved: (value) => amount = double.parse(value!.trim()),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              decoration: const InputDecoration(labelText: 'Reason'),
+              maxLength: 400,
+              validator: (value) => value?.trim().isNotEmpty == true ? null : 'Enter a reason.',
+              onSaved: (value) => reason = value!.trim(),
+            ),
+            const Text('Applies to this month only. You can review and apply it once a draft exists.'),
+          ]),
+        ))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: employee == null ? null : () {
+            if (!form.currentState!.validate()) return;
+            form.currentState!.save();
+            Navigator.pop(context, <String, dynamic>{
+              'employee_id': employee, 'month': DateFormat('yyyy-MM').format(month),
+              'component': component, 'amount': amount, 'reason': reason,
+            });
+          }, child: const Text('Review item')),
+        ],
+      )),
+    );
+    if (item == null || !mounted) return;
+    final scope = employees[item['employee_id']] ?? '${item['employee_id']}';
+    if (!await _confirm(context,
+        'Schedule ${_labels[item['component']]} of RM ${(item['amount'] as num).toStringAsFixed(2)} for $scope in ${item['month']}?') || !mounted) return;
+    await _send(_path, item);
+  }
+
+  Future<void> _send(String path, Map<String, dynamic> body) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await NeonApi.jsonRequest(path, body: body);
+      if (mounted) _reload();
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _decide(Map row, {required bool apply}) async {
+    final label = _labels[row['component']];
+    final accepted = await _confirm(context, apply
+        ? 'Replace the draft’s $label amount with RM ${row['amount']} for ${row['employee_name']} in ${row['payroll_month']}? Confirm that you reviewed any applicable contributions, tax, and deduction requirements. Verify the updated draft before approval.'
+        : 'Cancel this pending $label item?');
+    if (!accepted || !mounted) return;
+    await _send('$_path/${row['id']}/decision', {'decision': apply ? 'apply' : 'cancel', 'reviewed': apply});
+  }
+
+  Future<void> _recordReview(Map row) async {
+    final values = await _editRecord(context,
+      title: 'Record draft payroll review',
+      initial: const {},
+      fields: const {'reason': 'Review note'},
+    );
+    final note = values?['reason']?.toString().trim() ?? '';
+    if (values == null || !mounted) return;
+    if (note.isEmpty) {
+      _showError(context, 'Enter a note about the contributions, tax, and deductions you checked.');
+      return;
+    }
+    await _send('$_path/${row['id']}/review', {'reason': note});
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+    future: _data,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError) {
+        return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('${snapshot.error}'),
+          TextButton(onPressed: _reload, child: const Text('Retry')),
+        ]));
+      }
+      final data = snapshot.data!;
+      final employees = <String, String>{
+        for (final row in (data['employees'] as List).whereType<Map>())
+          '${row['employee_id']}': "${row['name']} · ${row['employee_id']} · ${row['branch_id']}",
+      };
+      return ListView(padding: const EdgeInsets.all(24), children: [
+        Text('One-off payroll items', style: Theme.of(context).textTheme.headlineSmall),
+        const Text('Schedule a bonus, commission, or salary advance deduction for a single payroll month. Apply it to a draft, check the updated totals in the payroll editor, then record the review before approval.'),
+        const SizedBox(height: 12),
+        Wrap(spacing: 12, runSpacing: 8, children: [
+          FilledButton.icon(onPressed: _busy ? null : () => _schedule(employees),
+            icon: const Icon(Icons.add), label: const Text('Schedule item')),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => const AdminDashboard(openPayrollEditor: true),
+            )).then((_) { if (mounted) _reload(); }),
+            icon: const Icon(Icons.edit_outlined), label: const Text('Open payroll editor'),
+          ),
+        ]),
+        const SizedBox(height: 20),
+        if ((data['items'] as List).isEmpty) const Text('No one-off items scheduled.'),
+        for (final row in (data['items'] as List).whereType<Map>())
+          Card(child: ListTile(
+            title: Text("${row['employee_name']} · ${_labels[row['component']]} · RM ${row['amount']}"),
+            subtitle: Text("${row['payroll_month']} · ${row['status']}\n${row['reason']}"),
+            trailing: row['status'] == 'applied' && row['payroll_review'] == 'review_required'
+                ? TextButton(onPressed: _busy ? null : () => _recordReview(row), child: const Text('Record review'))
+                : row['status'] == 'applied' && row['payroll_review'] == 'checked'
+                    ? const Icon(Icons.check_circle_outline, semanticLabel: 'Review recorded')
+                    : row['status'] != 'pending' ? null : PopupMenuButton<bool>(
+              enabled: !_busy,
+              onSelected: (apply) => _decide(row, apply: apply),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: true, child: Text('Apply to draft')),
+                PopupMenuItem(value: false, child: Text('Cancel item')),
+              ],
+            ),
+          )),
+      ]);
+    },
+  );
+}
+
+class _PayslipReleasePage extends StatefulWidget {
+  const _PayslipReleasePage();
+
+  @override
+  State<_PayslipReleasePage> createState() => _PayslipReleasePageState();
+}
+
+class _PayslipReleasePageState extends State<_PayslipReleasePage> {
+  static const _path = '/api/administration/payslip-release';
+  static const _malaysiaOffset = Duration(hours: 8);
+  DateTime _month = DateTime.now().toUtc().add(_malaysiaOffset);
+  late Future<Map<String, dynamic>> _summary = _load();
+  bool _saving = false;
+
+  String get _period => DateFormat('yyyy-MM').format(_month);
+
+  Future<Map<String, dynamic>> _load() => NeonApi.jsonRequest('$_path?month=$_period', method: 'GET');
+
+  void _refresh() => setState(() => _summary = _load());
+
+  Future<void> _chooseMonth() async {
+    final selected = await showDatePicker(context: context, initialDate: _month,
+      firstDate: DateTime(2000), lastDate: DateTime(2099, 12, 31),
+      helpText: 'Choose a date in the payroll month');
+    if (selected == null || !mounted) return;
+    setState(() {
+      _month = selected;
+      _summary = _load();
+    });
+  }
+
+  Future<void> _schedule() async {
+    final now = DateTime.now().toUtc().add(_malaysiaOffset);
+    final date = await showDatePicker(context: context, initialDate: now,
+      firstDate: DateTime(now.year, now.month, now.day), lastDate: DateTime(2099, 12, 31),
+      helpText: 'Choose the release date in Malaysia');
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(context: context,
+      initialTime: TimeOfDay(hour: now.hour, minute: now.minute),
+      helpText: 'Choose release time in Malaysia');
+    if (time == null || !mounted) return;
+    final localTime = DateTime.utc(date.year, date.month, date.day, time.hour, time.minute);
+    final utc = localTime.subtract(_malaysiaOffset);
+    if (!utc.isAfter(DateTime.now().toUtc())) {
+      _showError(context, 'Choose a release time in the future.');
+      return;
+    }
+    final month = _period;
+    final humanTime = DateFormat('d MMM yyyy, h:mm a').format(localTime);
+    if (!await _confirm(context,
+        'Schedule ${DateFormat('MMMM yyyy').format(_month)} payslips for $humanTime Malaysia time? Payroll that still needs approval or a one-off review will wait.') || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await NeonApi.jsonRequest(_path, body: {'month': month, 'release_at': utc.toIso8601String()});
+      if (mounted) {
+        _refresh();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payslip release scheduled.')));
+      }
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _count(String label, Object? value, IconData icon) => Card(child: ListTile(
+    leading: Icon(icon, color: _navy), title: Text(label), trailing: Text('${value ?? 0}'),
+  ));
+
+  @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(24), children: [
+    Text('Schedule and track payslip release', style: Theme.of(context).textTheme.headlineSmall),
+    const Text('Select a payroll month to see what is ready and what still needs review.'),
+    const SizedBox(height: 12),
+    Wrap(spacing: 12, runSpacing: 8, children: [
+      OutlinedButton.icon(onPressed: _saving ? null : _chooseMonth,
+        icon: const Icon(Icons.calendar_month), label: Text(DateFormat('MMMM yyyy').format(_month))),
+      OutlinedButton.icon(onPressed: _saving ? null : _refresh,
+        icon: const Icon(Icons.refresh), label: const Text('Refresh status')),
+    ]),
+    const SizedBox(height: 12),
+    FutureBuilder<Map<String, dynamic>>(
+      future: _summary,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) return Text('${snapshot.error}');
+        final data = snapshot.data!;
+        final schedule = data['schedule'] as Map?;
+        final release = DateTime.tryParse('${schedule?['release_at']}')?.toUtc().add(_malaysiaOffset);
+        final ready = data['ready'] as int? ?? 0;
+        final approval = data['approval'] as int? ?? 0;
+        final review = data['one_off_review'] as int? ?? 0;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Card(child: ListTile(
+            leading: const Icon(Icons.schedule),
+            title: Text(release == null ? 'No release scheduled'
+              : "${DateFormat('d MMM yyyy, h:mm a').format(release)} Malaysia time"),
+            subtitle: Text(data['enabled'] != true ? 'Payslip publishing is disabled in Payroll Controls.'
+              : schedule?['released_at'] != null ? 'Scheduled release completed.'
+              : release != null ? "Scheduled by ${schedule?['scheduled_by']}" : 'Choose when eligible payslips should become available.'),
+          )),
+          _count('Released', data['released'], Icons.check_circle_outline),
+          _count('Ready to release', ready, Icons.task_alt),
+          _count('Waiting for payroll approval', approval, Icons.approval_outlined),
+          _count('Waiting for one-off item review', review, Icons.fact_check_outlined),
+          if (data['scheduled_legacy'] != 0)
+            _count('Already scheduled for later release', data['scheduled_legacy'], Icons.schedule),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _saving || data['enabled'] != true || ready + approval + review == 0 ? null : _schedule,
+            icon: const Icon(Icons.schedule_send_outlined),
+            label: Text(release == null ? 'Schedule release' : 'Change release time'),
+          ),
+        ]);
+      },
+    ),
+  ]);
+}
+
 class PayrollPolicyPage extends StatefulWidget {
   const PayrollPolicyPage({super.key});
 
@@ -711,6 +1391,8 @@ class _PayrollPolicyPageState extends State<PayrollPolicyPage> {
     var lock = true;
     final reason = TextEditingController();
     final overtime = TextEditingController();
+    final cutoff = TextEditingController();
+    final waiver = TextEditingController();
     try {
       final policy = await showDialog<Map<String, dynamic>>(
         context: context,
@@ -757,6 +1439,22 @@ class _PayrollPolicyPageState extends State<PayrollPolicyPage> {
                         ),
                       ),
                       TextField(
+                        controller: cutoff,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Daily overtime payout cutoff (RM)',
+                          helperText: 'Pays amounts above this cutoff. Enter 0–5 or leave blank.',
+                        ),
+                      ),
+                      TextField(
+                        controller: waiver,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Monthly short-hours waiver (RM)',
+                          helperText: 'Waives deductions below this amount. Enter 10 or more or leave blank.',
+                        ),
+                      ),
+                      TextField(
                         controller: reason,
                         maxLength: 400,
                         decoration: const InputDecoration(labelText: 'Reason'),
@@ -775,6 +1473,10 @@ class _PayrollPolicyPageState extends State<PayrollPolicyPage> {
                     'reason': reason.text,
                     if (overtime.text.trim().isNotEmpty)
                       'normal_overtime_multiplier': double.tryParse(overtime.text.trim()),
+                    if (cutoff.text.trim().isNotEmpty)
+                      'overtime_payout_cutoff': double.tryParse(cutoff.text.trim()),
+                    if (waiver.text.trim().isNotEmpty)
+                      'shortage_waiver_threshold': double.tryParse(waiver.text.trim()),
                   }),
                   child: const Text('Schedule'),
                 ),
@@ -791,6 +1493,8 @@ class _PayrollPolicyPageState extends State<PayrollPolicyPage> {
     } finally {
       reason.dispose();
       overtime.dispose();
+      cutoff.dispose();
+      waiver.dispose();
     }
   }
 
@@ -805,7 +1509,7 @@ class _PayrollPolicyPageState extends State<PayrollPolicyPage> {
             subtitle: Text(
               "${row['require_approval'] == true ? 'Approval required' : 'Approval optional'} · "
               "${row['lock_after_approval'] == true ? 'Locks after approval' : 'Editing allowed after approval'}\n"
-              "Normal overtime ×${row['normal_overtime_multiplier']} · ${row['reason']} · ${row['created_by']}",
+              "Normal overtime ×${row['normal_overtime_multiplier']} · OT cutoff RM ${row['overtime_payout_cutoff']} · Waiver RM ${row['shortage_waiver_threshold']} · ${row['reason']} · ${row['created_by']}",
             ),
           ),
         ),
@@ -1041,10 +1745,76 @@ class _AuditPageState extends State<_AuditPage> {
       );
 }
 
-class _HealthPage extends StatefulWidget {
-  const _HealthPage({this.dashboard = false});
+class _OwnerDashboard extends StatelessWidget {
+  const _OwnerDashboard({required this.onOpen});
 
-  final bool dashboard;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(24),
+    children: [
+      Text('KURSUS Payroll', style: Theme.of(context).textTheme.headlineMedium),
+      const Text('Hasani Management & Consultancy Sdn. Bhd.'),
+      const SizedBox(height: 24),
+      Text('Payroll tasks', style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 12),
+      _task(context, Icons.search, 'Check an employee’s payroll rules',
+        'See the overtime and recurring allowance settings for a selected month.',
+        () => onOpen('Check Payroll Rules')),
+      _task(context, Icons.more_time_outlined, 'Change overtime rates',
+        'Set a future company rate or make an exception for one employee.',
+        () => onOpen('Overtime Rules')),
+      _task(context, Icons.account_balance_wallet_outlined, 'Change recurring allowances',
+        'Schedule attendance, service, diligence, or meal allowances for the company or an employee.',
+        () => onOpen('Recurring Allowances')),
+      _task(context, Icons.playlist_add_outlined, 'Schedule a one-off payroll item',
+        'Add a bonus, commission, or advance deduction to one payroll month.',
+        () => onOpen('One-off Payroll Items')),
+      _task(context, Icons.edit_outlined, 'Correct a payroll payment',
+        'Open the payroll editor to find the employee and month, then review or correct the payment.',
+        () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => const AdminDashboard(openPayrollEditor: true),
+        ))),
+      _task(context, Icons.tune_outlined, 'Manage payroll rules',
+        'Schedule approval rules, overtime cutoffs, and short-hours waivers.',
+        () => onOpen('Payroll Configuration')),
+      _task(context, Icons.verified_outlined, 'Review payroll before release',
+        'Approve draft payroll or reopen an approved draft with a reason.',
+        () => onOpen('Payroll Review')),
+      _task(context, Icons.schedule_send_outlined, 'Schedule payslip release',
+        'See what is ready, resolve review holds, and choose a release time.',
+        () => onOpen('Payslip Release')),
+      const SizedBox(height: 20),
+      Text('People and access', style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 12),
+      _task(context, Icons.manage_accounts_outlined, 'Manage administrators',
+        'Create accounts, reset access, and control what each administrator can do.',
+        () => onOpen('Admin User Management')),
+      _task(context, Icons.business_outlined, 'Manage branches',
+        'Update branch details, create branch logins, and set branch permissions.',
+        () => onOpen('Branch Management')),
+      const SizedBox(height: 12),
+      Align(alignment: Alignment.centerLeft, child: OutlinedButton(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AdminDashboard())),
+        child: const Text('Open payroll operations'),
+      )),
+    ],
+  );
+
+  Widget _task(BuildContext context, IconData icon, String title, String description, VoidCallback action) =>
+    Card(child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      leading: Icon(icon, color: _navy),
+      title: Text(title, style: Theme.of(context).textTheme.titleMedium),
+      subtitle: Text(description),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: action,
+    ));
+}
+
+class _HealthPage extends StatefulWidget {
+  const _HealthPage();
 
   @override
   State<_HealthPage> createState() => _HealthPageState();
@@ -1057,15 +1827,6 @@ class _HealthPageState extends State<_HealthPage> {
   Widget build(BuildContext context) => ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          if (widget.dashboard)
-            ListTile(
-              title: Text('KURSUS Payroll', style: Theme.of(context).textTheme.headlineSmall),
-              subtitle: const Text('Hasani Management & Consultancy Sdn. Bhd.'),
-              trailing: OutlinedButton(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AdminDashboard())),
-                child: const Text('Payroll operations'),
-              ),
-            ),
           FutureBuilder(
             future: status,
             builder: (context, snapshot) => Card(
