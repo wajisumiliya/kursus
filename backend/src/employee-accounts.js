@@ -52,12 +52,14 @@ export async function provisionEmployeeAccount(pool, { employeeId, email, isActi
   } finally {client.release();}
 }
 
-export async function saveAccountPassword(pool, username, passwordHash, { firstLoginOnly=false, expectedHash }={}) {
+export async function saveAccountPassword(pool, username, passwordHash, { firstLoginOnly=false, expectedHash, ownerInvitation=false }={}) {
   const result=await pool.query(`UPDATE public.app_user SET "passwordHash"=$1,
     must_change_password=FALSE,first_login=FALSE,password_changed_at=NOW(),updated_at=NOW(),
+    ${ownerInvitation ? 'temporary_password_expires_at=NULL,' : ''}
     "otpHash"=NULL,"otpExpiresAt"=NULL,"otpAttempts"=0,"otpLastSentAt"=NULL,"otpVerifiedAt"=NULL
     WHERE username=$2 AND (NOT $3::boolean OR must_change_password=TRUE)
       AND (NOT $4::boolean OR "passwordHash" IS NOT DISTINCT FROM $5)
+      ${ownerInvitation ? 'AND (temporary_password_expires_at IS NULL OR temporary_password_expires_at > now())' : ''}
     RETURNING *`,[passwordHash,username,firstLoginOnly,expectedHash !== undefined,expectedHash ?? null]);
   return normalizeAccount(result.rows[0]);
 }

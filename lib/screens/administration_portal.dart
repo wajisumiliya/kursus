@@ -135,6 +135,7 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
   final destinations = const [
     _Destination('System Dashboard', Icons.dashboard_outlined),
     _Destination('Monthly Payroll Guide', Icons.checklist_outlined),
+    _Destination('Owner Access', Icons.admin_panel_settings_outlined),
     _Destination('Admin User Management', Icons.manage_accounts_outlined),
     _Destination('Branch Management', Icons.business_outlined),
     _Destination('Login and Access Control', Icons.lock_outline),
@@ -201,6 +202,7 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
         loadReadiness: (month) => NeonApi.jsonRequest(
           '/api/administration/payslip-release?month=$month', method: 'GET'),
       ),
+      const _OwnerAccountsPage(),
       const _AccountsPage(),
       const BranchAdministrationPage(),
       AdministrationSettingsPage(key: _configuration),
@@ -351,6 +353,117 @@ class _RecordList extends StatelessWidget {
           );
         },
       );
+}
+
+class _OwnerAccountsPage extends StatefulWidget {
+  const _OwnerAccountsPage();
+
+  @override
+  State<_OwnerAccountsPage> createState() => _OwnerAccountsPageState();
+}
+
+class _OwnerAccountsPageState extends State<_OwnerAccountsPage> {
+  static const _path = '/api/administration/owners';
+  late var _accounts = NeonApi.jsonRequest(_path, method: 'GET');
+  bool _saving = false;
+
+  void _reload() => setState(() => _accounts = NeonApi.jsonRequest(_path, method: 'GET'));
+
+  Future<void> _submit(String path, String method, Map<String, dynamic> details) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await NeonApi.jsonRequest(path, method: method, body: details);
+      if (mounted) _reload();
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _invite() async {
+    final values = await _editRecord(context,
+      title: 'Invite a new Super Admin',
+      initial: const {},
+      fields: const {
+        'display_name': 'Owner name',
+        'username': 'Username',
+        'email': 'Email',
+        'password': 'Temporary password (at least 16 characters)',
+        'current_password': 'Your current password',
+      },
+    );
+    if (values == null || !mounted) return;
+    await _submit(_path, 'POST', {...values, 'is_active': true});
+  }
+
+  Future<void> _changeAccess(Map owner, String action) async {
+    final username = '${owner['username']}';
+    final renew = action == 'renew';
+    final enable = action == 'enable';
+    final values = await _editRecord(context,
+      title: renew ? 'Renew invitation for $username' :
+          enable ? 'Restore Super Admin access for $username' : 'Disable and sign out $username',
+      initial: const {},
+      fields: {
+        if (renew) 'password': 'New temporary password (at least 16 characters)',
+        'current_password': 'Your current password',
+      },
+    );
+    if (values == null || !mounted) return;
+    final account = '$_path/${Uri.encodeComponent(username)}';
+    if (renew) {
+      await _submit('$account/renew', 'POST', values);
+    } else {
+      await _submit(account, 'PATCH', {...values, 'is_active': enable});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(24), children: [
+    Text('Hand over owner access', style: Theme.of(context).textTheme.headlineSmall),
+    const Text('Invite the client using a temporary password. Share it securely and ask them to sign in within 24 hours and choose their own password. Once they confirm access, they can sign you out and disable your outgoing account.'),
+    const SizedBox(height: 12),
+    Align(alignment: Alignment.centerLeft, child: FilledButton.icon(
+      onPressed: _saving ? null : _invite,
+      icon: const Icon(Icons.person_add_alt_1), label: const Text('Invite Super Admin'),
+    )),
+    const SizedBox(height: 16),
+    FutureBuilder<Map<String, dynamic>>(
+      future: _accounts,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) return const LinearProgressIndicator();
+        if (snapshot.hasError) return Column(children: [
+          Text('${snapshot.error}'),
+          TextButton(onPressed: _reload, child: const Text('Retry')),
+        ]);
+        final data = snapshot.data!;
+        final owners = (data['owners'] as List).whereType<Map>();
+        return Column(children: [
+          for (final owner in owners) Card(child: ListTile(
+            leading: const Icon(Icons.admin_panel_settings_outlined),
+            title: Text("${owner['display_name']} · ${owner['username']}"),
+            subtitle: Text(owner['username'] == data['current_owner'] ? 'Your account'
+              : owner['is_active'] != true ? 'Disabled'
+              : owner['must_change_password'] == true ? 'Invitation awaiting acceptance'
+              : 'Active Super Admin'),
+            trailing: owner['username'] == data['current_owner'] ? null : PopupMenuButton<String>(
+              enabled: !_saving, onSelected: (action) => _changeAccess(owner, action),
+              itemBuilder: (_) => [
+                if (owner['is_active'] == true && owner['must_change_password'] == true)
+                  const PopupMenuItem(value: 'renew', child: Text('Renew invitation')),
+                if (owner['is_active'] == true)
+                  const PopupMenuItem(value: 'disable', child: Text('Disable access'))
+                else
+                  const PopupMenuItem(value: 'enable', child: Text('Restore access')),
+              ],
+            ),
+          )),
+        ]);
+      },
+    ),
+  ]);
 }
 
 class _AccountsPage extends StatefulWidget {
@@ -1828,6 +1941,9 @@ class _OwnerDashboard extends StatelessWidget {
       const SizedBox(height: 20),
       Text('People and access', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 12),
+      _task(context, Icons.admin_panel_settings_outlined, 'Hand over owner access',
+        'Invite the client as Super Admin, confirm their login, and retire the outgoing account.',
+        () => onOpen('Owner Access')),
       _task(context, Icons.manage_accounts_outlined, 'Manage administrators',
         'Create accounts, reset access, and control what each administrator can do.',
         () => onOpen('Admin User Management')),

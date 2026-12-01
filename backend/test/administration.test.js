@@ -534,6 +534,35 @@ test('KURSUS administration migrates safely and enforces live account, branch, a
     assert.deepEqual(scopedPayroll.map(row => [row.id, row.branch_id]), [['protected-november','SP']]);
     await patch(base + '/admins/' + encodeURIComponent(adminLogin.user.username) + '/scope', root, {scope: null});
     assert.equal((await request('/api/auth/me', {token: admin})).user.adminScope, null);
+    const ownerAccess = base + '/owners';
+    const temporary = password();
+    const renewed = password();
+    const clientPassword = password();
+    const invite = {username: 'client.owner', display_name: 'Client Owner', email: 'client-owner@example.test',
+      password: temporary, current_password: rootPassword, is_active: true};
+    await request(ownerAccess, {token: admin, status: 403});
+    await post(ownerAccess, admin, invite, 403);
+    await post(ownerAccess, root, {...invite, current_password: 'incorrect'}, 403);
+    await post(ownerAccess, root, invite);
+    await pool.query("UPDATE public.app_user SET temporary_password_expires_at=now()-interval '1 hour' WHERE username='client.owner'");
+    await login('client.owner', temporary, 401);
+    await post(ownerAccess + '/client.owner/renew', root, {password: renewed, current_password: rootPassword});
+    await login('client.owner', temporary, 401);
+    const invitation = await login('client.owner', renewed);
+    assert.equal(invitation.accessToken, undefined);
+    assert.equal(invitation.requiresPasswordChange, true);
+    await post('/api/auth/set-password', null, {verificationId: invitation.verificationId, newPassword: 'short-within'}, 400);
+    const clientOwner = await post('/api/auth/set-password', null, {verificationId: invitation.verificationId, newPassword: clientPassword});
+    assert.equal(clientOwner.user.role, 'superadmin');
+    assert.ok(clientOwner.accessToken);
+    const owners = await request(ownerAccess, {token: clientOwner.accessToken});
+    assert.equal(owners.current_owner, 'client.owner');
+    assert.equal(owners.owners.find(owner => owner.username === 'client.owner').temporary_password_expires_at, null);
+    assert.equal(JSON.stringify(owners).includes(renewed), false);
+    await patch(ownerAccess + '/client.owner', clientOwner.accessToken, {is_active: false, current_password: clientPassword}, 409);
+    await patch(ownerAccess + '/fixture.owner', clientOwner.accessToken, {is_active: false, current_password: clientPassword});
+    await request('/api/auth/me', {token: root, status: 403});
+    await request('/api/auth/me', {token: clientOwner.accessToken});
     await post('/api/auth/logout', admin);
     await request('/api/auth/me', {token: admin, status: 401});
   } finally {

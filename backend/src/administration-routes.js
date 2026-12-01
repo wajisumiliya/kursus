@@ -16,7 +16,7 @@ class AdministrationError extends Error {
   }
 }
 
-export function registerAdministrationRoutes(app, pool, authenticate) {
+export function registerAdministrationRoutes(app, pool, authenticate, ownerChangeLimiter) {
   function superadmin(req, res, next) {
     if (req.user.role !== 'superadmin') return res.status(403).json({message: 'Super Admin access required.'});
     next();
@@ -336,6 +336,96 @@ export function registerAdministrationRoutes(app, pool, authenticate) {
         });
       }
       return {ok: true};
+    });
+  }));
+
+  const ownerPath = '/api/administration/owners';
+
+  async function verifyOwnerPassword(client, req) {
+    const password = req.body?.current_password;
+    const {rows: [account]} = await client.query(
+      'SELECT "passwordHash" AS hash FROM public.app_user WHERE username=$1', [req.user.username],
+    );
+    if (typeof password !== 'string' || !password || Buffer.byteLength(password) > 72 ||
+        !account?.hash || !await bcrypt.compare(password, account.hash)) {
+      throw new AdministrationError(403, 'Your current password is incorrect.');
+    }
+  }
+
+  app.get(ownerPath, authenticate, superadmin, run(async req => {
+    const {rows} = await pool.query(
+      `SELECT a.username,a.email,a.display_name,a.is_active,a.must_change_password,a.temporary_password_expires_at,
+         (SELECT max(created_at) FROM app_private.login_sessions s WHERE s.username=a.username) AS last_login
+       FROM public.app_user a WHERE a.role='superadmin' ORDER BY a.is_active DESC,a.username`,
+    );
+    return {owners: rows, current_owner: req.user.username};
+  }));
+
+  app.post(ownerPath, authenticate, superadmin, ownerChangeLimiter, run(req => {
+    const username = String(req.body?.username ?? '').trim().toLowerCase();
+    if (!/^[a-z][a-z0-9_.-]{3,39}$/.test(username) || ['admin','adminloc','adminfrn','abrequests','account'].includes(username)) {
+      throw new AdministrationError(400, 'Enter a valid, unreserved owner username.');
+    }
+    return mutate(req, async client => {
+      await verifyOwnerPassword(client, req);
+      const details = await readAccountDetails(req, true);
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('kursus-superadmin-accounts'))");
+      const duplicate = await client.query(
+        'SELECT 1 FROM public.app_user WHERE lower(username)=ANY($1) OR lower(email)=ANY($1) OR lower(employee_id)=ANY($1)',
+        [[username, details.email]],
+      );
+      if (duplicate.rowCount) throw new AdministrationError(409, 'That login is already registered.');
+      const {rows: [owner]} = await client.query(
+        `INSERT INTO public.app_user
+          (username,email,display_name,role,"passwordHash",is_active,first_login,must_change_password,password_changed_at,temporary_password_expires_at)
+         VALUES ($1,$2,$3,'superadmin',$4,true,true,true,now(),now()+interval '24 hours') RETURNING ${accountFields}`,
+        [username, details.email, details.name, details.hash],
+      );
+      await writeAdministrationAudit(client, req.user, 'owner_invited', {value: owner});
+      return {owner};
+    });
+  }));
+
+  app.patch(ownerPath + '/:username', authenticate, superadmin, ownerChangeLimiter, run(req => {
+    const username = req.params.username;
+    const active = req.body?.is_active;
+    if (typeof active !== 'boolean') throw new AdministrationError(400, 'Choose an account status.');
+    if (username === req.user.username) {
+      throw new AdministrationError(409, 'Sign in as another Super Admin before disabling this account.');
+    }
+    return mutate(req, async client => {
+      await verifyOwnerPassword(client, req);
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('kursus-superadmin-accounts'))");
+      const {rows: [previous]} = await client.query(
+        `SELECT ${accountFields} FROM public.app_user WHERE username=$1 AND role='superadmin' FOR UPDATE`, [username],
+      );
+      if (!previous) throw new AdministrationError(404, 'Owner account not found.');
+      const {rows: [owner]} = await client.query(
+        `UPDATE public.app_user SET is_active=$2, updated_at=now() WHERE username=$1 RETURNING ${accountFields}`, [username, active],
+      );
+      if (!active) await revokeSessions(client, username);
+      await writeAdministrationAudit(client, req.user, 'owner_access_changed', {previous, value: owner});
+      return {owner};
+    });
+  }));
+
+  app.post(ownerPath + '/:username/renew', authenticate, superadmin, ownerChangeLimiter, run(req => {
+    const password = req.body?.password;
+    if (typeof password !== 'string' || password.length < 16 || Buffer.byteLength(password) > 72) {
+      throw new AdministrationError(400, 'Enter a temporary password of at least 16 characters and at most 72 bytes.');
+    }
+    return mutate(req, async client => {
+      await verifyOwnerPassword(client, req);
+      const hash = await bcrypt.hash(password, 12);
+      const {rows: [owner]} = await client.query(
+        `UPDATE public.app_user SET "passwordHash"=$2,password_changed_at=now(),
+          temporary_password_expires_at=now()+interval '24 hours',updated_at=now()
+         WHERE username=$1 AND role='superadmin' AND is_active AND must_change_password RETURNING ${accountFields}`,
+        [req.params.username, hash],
+      );
+      if (!owner) throw new AdministrationError(409, 'Only active, unclaimed owner invitations can be renewed.');
+      await writeAdministrationAudit(client, req.user, 'owner_invitation_renewed', {value: owner});
+      return {owner};
     });
   }));
 

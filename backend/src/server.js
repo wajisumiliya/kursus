@@ -297,6 +297,19 @@ const passwordLimiter =
     },
   });
 
+const ownerChangeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {ok: false, message: 'Too many owner account attempts. Please try again later.'},
+});
+
+function temporaryPasswordExpired(user) {
+  return user?.role === 'superadmin' && user.mustChangePassword === true && user.temporary_password_expires_at != null &&
+    new Date(user.temporary_password_expires_at).getTime() <= Date.now();
+}
+
 // ============================================================
 // HELPERS
 // ============================================================
@@ -1024,7 +1037,7 @@ app.post(
       const user = adminAlias ? await findPrimaryAdminUser() : await findAppUser(username);
 
       const matches = user?.isActive === true && await verifyPassword(password, user.passwordHash);
-      if (!matches || !await portalEnabled(pool, user)) {
+      if (!matches || temporaryPasswordExpired(user) || !await portalEnabled(pool, user)) {
         await writeAdministrationAudit(pool, user ?? null, 'login_failed');
         return res.status(401).json({ok: false, message: "Invalid username or password."});
       }
@@ -3896,7 +3909,7 @@ app.post(
         });
       }
 
-      if (!await portalEnabled(pool, user) ||
+      if (temporaryPasswordExpired(user) || !await portalEnabled(pool, user) ||
           (isFirstLoginPassword && session.credential !== credentialVersion(user.passwordHash))) {
         return res.status(403).json({message: "Invalid verification session."});
       }
@@ -3910,6 +3923,10 @@ app.post(
           message:
             "Password setup is not required.",
         });
+      }
+
+      if (user.role === 'superadmin' && newPassword.length < 16) {
+        return res.status(400).json({message: 'Super Admin passwords must contain at least 16 characters.'});
       }
 
       const reusesDefaultPassword =
@@ -3961,7 +3978,7 @@ app.post(
           12,
         );
 
-      const updatedUser = await saveAccountPassword(pool, user.username, passwordHash, {firstLoginOnly: true, expectedHash: user.passwordHash});
+      const updatedUser = await saveAccountPassword(pool, user.username, passwordHash, {firstLoginOnly: true, expectedHash: user.passwordHash, ownerInvitation: user.role === 'superadmin'});
       if (!updatedUser) {
         return res.status(403).json({ok:false,message:'Password setup session has already been used.'});
       }
@@ -4271,7 +4288,7 @@ app.get("/api/neon/preview/employees", authenticate, async (req, res) => {
   }
 });
 
-registerAdministrationRoutes(app, pool, authenticate);
+registerAdministrationRoutes(app, pool, authenticate, ownerChangeLimiter);
 installDataApi(app, { pool, authenticate });
 installNotificationApi(app, { pool, authenticate: authenticateOperational });
 installSalaryReportApi(app, { pool, authenticate: authenticateOperational });

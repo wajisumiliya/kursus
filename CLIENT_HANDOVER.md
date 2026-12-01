@@ -2,6 +2,13 @@
 
 Sign in with your own Super Admin account. The **System Dashboard** opens the main tasks. Start with **Run monthly payroll** and choose the month.
 
+## Transfer owner access
+
+1. Open **Owner Access** and choose **Invite Super Admin**. Enter the client’s name, username, and email. Choose a temporary password with at least 16 characters and confirm the invitation using your current password.
+2. Share the temporary password through your company’s approved secure channel. The client signs in on the normal login page within 24 hours and chooses their own password.
+3. The client confirms they can reach the Super Admin dashboard and run the staging checklist. If the invitation expired before they signed in, choose **Renew invitation**.
+4. The client can then open **Owner Access** and disable the outgoing account. KURSUS revokes that account’s active sessions.
+
 ## Run a payroll month
 
 1. **Check attendance.** Confirm working days, unpaid leave, public holidays, and the approved overtime record. Resolve pending attendance with the branch or administrator.
@@ -37,4 +44,4 @@ Company rules apply to employees who use the default. Employee exceptions take p
 
 Use company-approved payroll terms and verify statutory contributions, tax, and deductions with the payroll team before approving payroll. Statutory tables and some calculation formulas are code-managed. For example, the current public holiday rules and net-pay rounding are not editable from the client dashboard.
 
-The release operator uses [DEPLOYMENT.md](DEPLOYMENT.md) for migrations, rollout, and recovery. Share the owner login and recovery information through the company’s approved secure channel.
+The release operator uses [DEPLOYMENT.md](DEPLOYMENT.md) for migrations, rollout, and recovery. Keep owner credentials and recovery information in the company’s approved secure channel.
