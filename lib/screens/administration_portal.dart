@@ -6,7 +6,11 @@ import '../services/neon_api.dart';
 import 'admin_dashboard.dart';
 import 'payroll_run_guide.dart';
 
-const _navy = Color(0xFF152942);
+const _navy = Color(0xFF101B35);
+const _accent = Color(0xFF354DCA);
+const _canvas = Color(0xFFF4F6FB);
+const _line = Color(0xFFDFE5F0);
+
 class _Setting {
   const _Setting(this.label, this.description);
 
@@ -93,10 +97,12 @@ const _branchPermissions = [
 ];
 
 class _Destination {
-  const _Destination(this.label, this.icon);
+  const _Destination(this.label, this.icon, this.group, this.description);
 
   final String label;
   final IconData icon;
+  final String group;
+  final String description;
 }
 
 class AdministrationPortal extends StatefulWidget {
@@ -119,10 +125,23 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
 
   DateTime? _guideMonth;
 
+  Future<void> _openOperations() async {
+    if (!await _discardSettings() || !mounted) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => const AdminDashboard(),
+    ));
+  }
+
   void _openTask(String label, [DateTime? month]) {
     if (label == 'Generate payroll') {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
         AdminDashboard(openPayrollPage: true, initialPayrollMonth: month)));
+      return;
+    }
+    if (label == 'Correct payroll') {
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => const AdminDashboard(openPayrollEditor: true),
+      ));
       return;
     }
     final index = destinations.indexWhere((destination) => destination.label == label);
@@ -132,69 +151,156 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
     });
   }
 
-  final destinations = const [
-    _Destination('System Dashboard', Icons.dashboard_outlined),
-    _Destination('Monthly Payroll Guide', Icons.checklist_outlined),
-    _Destination('Owner Access', Icons.admin_panel_settings_outlined),
-    _Destination('Admin User Management', Icons.manage_accounts_outlined),
-    _Destination('Branch Management', Icons.business_outlined),
-    _Destination('Login and Access Control', Icons.lock_outline),
-    _Destination('Module Control', Icons.toggle_on_outlined),
-    _Destination('Payroll Controls', Icons.tune_outlined),
-    _Destination('Check Payroll Rules', Icons.search),
-    _Destination('Overtime Rules', Icons.more_time_outlined),
-    _Destination('Recurring Allowances', Icons.account_balance_wallet_outlined),
-    _Destination('One-off Payroll Items', Icons.playlist_add_outlined),
-    _Destination('Payroll Configuration', Icons.calendar_month_outlined),
-    _Destination('Attendance Review', Icons.fact_check_outlined),
-    _Destination('Payroll Review', Icons.verified_outlined),
-    _Destination('Payslip Release', Icons.schedule_send_outlined),
-    _Destination('System Audit Logs', Icons.receipt_long_outlined),
-    _Destination('Database Health', Icons.storage_outlined),
-    _Destination('My Profile', Icons.person_outline),
+  static const destinations = [
+    _Destination('System Dashboard', Icons.dashboard_outlined, 'Workspace',
+      'Manage payroll, people, and system settings from one place.'),
+    _Destination('Monthly Payroll Guide', Icons.checklist_outlined, 'Payroll workflow',
+      'Follow the monthly process from attendance to payslip release.'),
+    _Destination('Attendance Review', Icons.fact_check_outlined, 'Payroll workflow',
+      'Review submitted attendance and resolve issues before running payroll.'),
+    _Destination('One-off Payroll Items', Icons.playlist_add_outlined, 'Payroll workflow',
+      'Add bonuses, commissions, or deductions for a specific payroll month.'),
+    _Destination('Payroll Review', Icons.verified_outlined, 'Payroll workflow',
+      'Review and approve payroll before employees receive payslips.'),
+    _Destination('Payslip Release', Icons.schedule_send_outlined, 'Payroll workflow',
+      'Check which payslips are ready and schedule their release.'),
+    _Destination('Check Payroll Rules', Icons.search, 'Payroll settings',
+      'See which overtime and allowance rules apply to an employee in a selected month.'),
+    _Destination('Overtime Rules', Icons.more_time_outlined, 'Payroll settings',
+      'Set overtime rates for the company or for an individual employee.'),
+    _Destination('Recurring Allowances', Icons.account_balance_wallet_outlined, 'Payroll settings',
+      'Change recurring allowances and choose when the new amounts take effect.'),
+    _Destination('Payroll Configuration', Icons.calendar_month_outlined, 'Payroll settings',
+      'Configure payroll dates, overtime cutoffs, and short-hours rules.'),
+    _Destination('Payroll Controls', Icons.tune_outlined, 'Payroll settings',
+      'Manage payroll generation, approval, locking, and publishing.'),
+    _Destination('Branch Management', Icons.business_outlined, 'People and access',
+      'Manage branch details, sign-in accounts, and branch permissions.'),
+    _Destination('Admin User Management', Icons.manage_accounts_outlined, 'People and access',
+      'Create administrator accounts and choose the areas each person can manage.'),
+    _Destination('Owner Access', Icons.admin_panel_settings_outlined, 'People and access',
+      'Manage Super Admin accounts and transfer ownership to the client.'),
+    _Destination('Login and Access Control', Icons.lock_outline, 'People and access',
+      'Control what branch and employee accounts can do after signing in.'),
+    _Destination('Module Control', Icons.toggle_on_outlined, 'System',
+      'Enable or disable features such as roster maintenance and bank exports.'),
+    _Destination('System Audit Logs', Icons.receipt_long_outlined, 'System',
+      'Review recorded changes to administration and payroll settings.'),
+    _Destination('Database Health', Icons.storage_outlined, 'System',
+      'Check whether the payroll database is reachable.'),
+    _Destination('My Profile', Icons.person_outline, 'Account',
+      'View your account details and change your password.'),
   ];
 
-  List<Widget> navigation({required bool drawer}) => [
-        Padding(
-          padding: const EdgeInsets.all(22),
-          child: Image.asset('assets/hasani_management.png', height: 38),
+  Future<void> _select(int index, BuildContext? drawerContext) async {
+    if (index != selected && !await _discardSettings()) return;
+    if (!mounted) return;
+    if (drawerContext != null && drawerContext.mounted) {
+      Navigator.of(drawerContext).pop();
+    }
+    if (index == selected) return;
+    setState(() {
+      _guideMonth = null;
+      selected = index;
+    });
+  }
+
+  Future<void> _logout() async {
+    if (!await _discardSettings() || !mounted) return;
+    await AppService.instance.logout();
+    if (mounted) Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
+  }
+
+  Widget _sidebar(BuildContext? drawerContext) {
+    final user = AppService.instance.currentUser;
+    final name = user?.displayName?.trim() ?? '';
+    return ColoredBox(
+      color: _navy,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 22, 16, 20),
+              child: Row(children: [
+                _AdminIcon(Icons.space_dashboard_outlined, dark: true),
+                SizedBox(width: 12),
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('KURSUS Payroll', style: TextStyle(
+                      color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                    Text('Super Admin console', style: TextStyle(color: Color(0xFFB9C5DF))),
+                  ],
+                )),
+              ]),
+            ),
+            const Divider(height: 1, color: Colors.white24),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                children: [
+                  for (var index = 0; index < destinations.length; index++) ...[
+                    if (index == 0 || destinations[index - 1].group != destinations[index].group)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
+                        child: Text(destinations[index].group.toUpperCase(), style: const TextStyle(
+                          color: Color(0xFFB9C5DF), fontSize: 11,
+                          fontWeight: FontWeight.w700, letterSpacing: 1)),
+                      ),
+                    ListTile(
+                      dense: true,
+                      visualDensity: VisualDensity.standard,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                      minLeadingWidth: 20,
+                      selected: index == selected,
+                      selectedTileColor: const Color(0xFF354DAD),
+                      selectedColor: Colors.white,
+                      textColor: const Color(0xFFD9E1F4),
+                      iconColor: const Color(0xFFB9C5DF),
+                      leading: Icon(destinations[index].icon, size: 19),
+                      title: Text(destinations[index].label, style: TextStyle(
+                        fontSize: 13, fontWeight: index == selected ? FontWeight.w700 : FontWeight.w500)),
+                      onTap: () => _select(index, drawerContext),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: Colors.white24),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: ListTile(
+                contentPadding: const EdgeInsets.only(left: 8, right: 4),
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFF273961),
+                  foregroundColor: Colors.white,
+                  child: Icon(Icons.person_outline, size: 20),
+                ),
+                title: Text(name.isEmpty ? 'Super Admin' : name,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                subtitle: const Text('Owner account', style: TextStyle(color: Color(0xFFB9C5DF))),
+                trailing: IconButton(
+                  tooltip: 'Sign out',
+                  icon: const Icon(Icons.logout, color: Color(0xFFD9E1F4)),
+                  onPressed: _logout,
+                ),
+                onTap: () => _select(destinations.length - 1, drawerContext),
+              ),
+            ),
+          ],
         ),
-        for (var index = 0; index < destinations.length; index++)
-          ListTile(
-            selected: index == selected,
-            selectedTileColor: Colors.white12,
-            selectedColor: Colors.white,
-            textColor: Colors.white70,
-            iconColor: Colors.white70,
-            leading: Icon(destinations[index].icon),
-            title: Text(destinations[index].label),
-            onTap: () async {
-              if (index == selected || !await _discardSettings() || !mounted) return;
-              if (drawer) Navigator.of(context).pop();
-              setState(() {
-                _guideMonth = null;
-                selected = index;
-              });
-            },
-          ),
-        const Divider(color: Colors.white24),
-        ListTile(
-          leading: const Icon(Icons.logout, color: Colors.white70),
-          title: const Text('Logout', style: TextStyle(color: Colors.white70)),
-          onTap: () async {
-            if (!await _discardSettings() || !mounted) return;
-            await AppService.instance.logout();
-            if (mounted) {
-              Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
-            }
-          },
-        ),
-      ];
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 860;
-    final pages = [
+    final destination = destinations[selected];
+    final pages = <Widget>[
       _OwnerDashboard(onOpen: _openTask),
       PayrollRunGuide(
         initialMonth: _guideMonth,
@@ -202,45 +308,123 @@ class _AdministrationPortalState extends State<AdministrationPortal> {
         loadReadiness: (month) => NeonApi.jsonRequest(
           '/api/administration/payslip-release?month=$month', method: 'GET'),
       ),
-      const _OwnerAccountsPage(),
-      const _AccountsPage(),
-      const BranchAdministrationPage(),
-      AdministrationSettingsPage(key: _configuration),
-      AdministrationSettingsPage(key: _configuration, modules: true),
-      AdministrationSettingsPage(key: _configuration, payroll: true),
+      AttendanceReviewPage(initialMonth: _guideMonth),
+      _OneOffPayrollPage(initialMonth: _guideMonth),
+      PayrollReviewPage(initialMonth: _guideMonth),
+      _PayslipReleasePage(initialMonth: _guideMonth),
       _CheckPayrollRulesPage(initialMonth: _guideMonth),
       const _RecurringPayRulesPage(),
       const _RecurringPayRulesPage(allowances: true),
-      _OneOffPayrollPage(initialMonth: _guideMonth),
       const PayrollPolicyPage(),
-      AttendanceReviewPage(initialMonth: _guideMonth),
-      PayrollReviewPage(initialMonth: _guideMonth),
-      _PayslipReleasePage(initialMonth: _guideMonth),
+      AdministrationSettingsPage(key: _configuration, payroll: true),
+      const BranchAdministrationPage(),
+      const _AccountsPage(),
+      const _OwnerAccountsPage(),
+      AdministrationSettingsPage(key: _configuration),
+      AdministrationSettingsPage(key: _configuration, modules: true),
       const _AuditPage(),
       const _HealthPage(),
       const _ProfilePage(),
     ];
-    return Scaffold(
-        appBar: AppBar(
-          backgroundColor: _navy,
-          title: Text(destinations[selected].label),
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(primary: _accent, surface: Colors.white),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: _line),
+          ),
         ),
-        drawer: compact
-            ? Drawer(backgroundColor: _navy, child: ListView(children: navigation(drawer: true)))
-            : null,
+        filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+          backgroundColor: _accent,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        )),
+        listTileTheme: const ListTileThemeData(minVerticalPadding: 10),
+      ),
+      child: Scaffold(
+        backgroundColor: _canvas,
+        appBar: compact ? AppBar(
+          backgroundColor: _navy,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          title: const Text('KURSUS Payroll'),
+          actions: [
+            IconButton(
+              tooltip: 'Payroll operations',
+              onPressed: _openOperations,
+              icon: const Icon(Icons.open_in_new),
+            ),
+          ],
+        ) : null,
+        drawer: compact ? Drawer(
+          backgroundColor: _navy,
+          child: Builder(builder: _sidebar),
+        ) : null,
         body: Row(
           children: [
-            if (!compact)
-              SizedBox(
-                width: 252,
-                child: ColoredBox(
-                  color: _navy,
-                  child: ListView(children: navigation(drawer: false)),
+            if (!compact) SizedBox(width: 258, child: _sidebar(null)),
+            Expanded(
+              child: SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Material(
+                      color: Colors.white,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: compact ? 18 : 28, vertical: compact ? 12 : 20),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (!compact) ...[
+                              _AdminIcon(destination.icon),
+                              const SizedBox(width: 14),
+                            ],
+                            Expanded(child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(destination.group, style: const TextStyle(
+                                  color: _accent, fontWeight: FontWeight.w700, fontSize: 12)),
+                                Text(destination.label, style: TextStyle(
+                                  color: _navy, fontSize: compact ? 21 : 26, fontWeight: FontWeight.w800)),
+                                const SizedBox(height: 3),
+                                Text(destination.description, style: const TextStyle(color: Color(0xFF4D5C76))),
+                              ],
+                            )),
+                            if (!compact) ...[
+                              const SizedBox(width: 12),
+                              OutlinedButton.icon(
+                                onPressed: _openOperations,
+                                icon: const Icon(Icons.open_in_new, size: 17),
+                                label: const Text('Payroll operations'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1, color: _line),
+                    Expanded(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1320),
+                          child: SizedBox.expand(
+                            child: KeyedSubtree(key: ValueKey(selected), child: pages[selected]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            Expanded(key: ValueKey(selected), child: pages[selected]),
+            ),
           ],
         ),
+      ),
     );
   }
 }
@@ -346,8 +530,17 @@ class _RecordList extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              if (snapshot.hasError) Text('${snapshot.error}'),
-              if (snapshot.data?.isEmpty == true) const Text('No records to display.'),
+              if (snapshot.hasError)
+                Card(child: ListTile(
+                  leading: const Icon(Icons.error_outline),
+                  title: const Text('Could not load records'),
+                  subtitle: Text('${snapshot.error}'),
+                )),
+              if (snapshot.data?.isEmpty == true)
+                const Card(child: ListTile(
+                  leading: Icon(Icons.inbox_outlined),
+                  title: Text('No records to display'),
+                )),
               for (final row in snapshot.data ?? <Map<String, dynamic>>[]) builder(row),
             ],
           );
@@ -1895,78 +2088,174 @@ class _AuditPageState extends State<_AuditPage> {
       );
 }
 
-class _OwnerDashboard extends StatelessWidget {
+class _AdminIcon extends StatelessWidget {
+  const _AdminIcon(this.icon, {this.dark = false});
+
+  final IconData icon;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 44,
+    height: 44,
+    decoration: BoxDecoration(
+      color: dark ? const Color(0xFF425BE0) : const Color(0xFFEEF0FF),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Icon(icon, size: 22, color: dark ? Colors.white : _accent),
+  );
+}
+
+class _OwnerDashboard extends StatefulWidget {
   const _OwnerDashboard({required this.onOpen});
 
-  final ValueChanged<String> onOpen;
+  final void Function(String, [DateTime?]) onOpen;
+
+  @override
+  State<_OwnerDashboard> createState() => _OwnerDashboardState();
+}
+
+class _OwnerDashboardState extends State<_OwnerDashboard> {
+  late final _month = DateTime.now().toUtc().add(const Duration(hours: 8));
+  late var _readiness = _loadReadiness();
+
+  Future<Map<String, dynamic>> _loadReadiness() => NeonApi.jsonRequest(
+    '/api/administration/payslip-release?month=${DateFormat('yyyy-MM').format(_month)}',
+    method: 'GET',
+  );
+
+  void _refresh() => setState(() => _readiness = _loadReadiness());
+
+  Widget _heading(String title) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Text(title, style: const TextStyle(
+      color: _navy, fontSize: 20, fontWeight: FontWeight.w800)),
+  );
+
+  Widget _tiles(List<Widget> tiles, {double minimumWidth = 250}) =>
+    LayoutBuilder(builder: (context, constraints) {
+      const gap = 12.0;
+      final columns = ((constraints.maxWidth + gap) / (minimumWidth + gap)).floor().clamp(1, 4);
+      final width = (constraints.maxWidth - (columns - 1) * gap) / columns;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [for (final tile in tiles) SizedBox(width: width, child: tile)],
+      );
+    });
+
+  Widget _task(IconData icon, String title, String description, String page) => Card(
+    margin: EdgeInsets.zero,
+    clipBehavior: Clip.antiAlias,
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      leading: _AdminIcon(icon),
+      title: Text(title, style: const TextStyle(color: _navy, fontWeight: FontWeight.w700)),
+      subtitle: Text(description),
+      trailing: const Icon(Icons.chevron_right, color: _accent, size: 20),
+      onTap: () => widget.onOpen(page, _month),
+    ),
+  );
+
+  Widget _metric(IconData icon, String label, Object? value, String page) => Card(
+    margin: EdgeInsets.zero,
+    clipBehavior: Clip.antiAlias,
+    child: ListTile(
+      leading: _AdminIcon(icon),
+      title: Text('${value ?? '—'}', style: const TextStyle(
+        color: _navy, fontWeight: FontWeight.w800, fontSize: 23)),
+      subtitle: Text(label),
+      onTap: () => widget.onOpen(page, _month),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(24),
+    padding: const EdgeInsets.all(20),
     children: [
-      Text('KURSUS Payroll', style: Theme.of(context).textTheme.headlineMedium),
-      const Text('Hasani Management & Consultancy Sdn. Bhd.'),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF192B57), Color(0xFF3047AA)]),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Monthly payroll', style: TextStyle(
+                color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              const Text('Review attendance, prepare payroll, and release payslips in order.',
+                style: TextStyle(color: Color(0xFFE2E9FF), fontSize: 15)),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: _navy),
+                onPressed: () => widget.onOpen('Monthly Payroll Guide', _month),
+                icon: const Icon(Icons.arrow_forward, size: 18),
+                label: const Text('Open monthly payroll guide'),
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 22),
+      Row(children: [
+        Expanded(child: _heading('Payroll overview · ${DateFormat('MMMM yyyy').format(_month)}')),
+        IconButton(tooltip: 'Refresh payroll overview', onPressed: _refresh, icon: const Icon(Icons.refresh)),
+      ]),
+      FutureBuilder<Map<String, dynamic>>(
+        future: _readiness,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) return const LinearProgressIndicator();
+          final data = snapshot.data;
+          if (data == null) {
+            return const Card(child: ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('Payroll overview could not load.'),
+              subtitle: Text('Use the refresh button to try again.'),
+            ));
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _tiles([
+                _metric(Icons.description_outlined, 'Payroll records', data['total'], 'Payroll Review'),
+                _metric(Icons.fact_check_outlined, 'Awaiting approval', data['approval'], 'Payroll Review'),
+                _metric(Icons.schedule_send_outlined, 'Ready for release', data['ready'], 'Payslip Release'),
+                _metric(Icons.task_alt_outlined, 'Payslips released', data['released'], 'Payslip Release'),
+              ], minimumWidth: 180),
+              if (data['enabled'] == false)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.info_outline),
+                  title: const Text('Payslip publishing is disabled.'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => widget.onOpen('Payroll Controls'),
+                ),
+            ],
+          );
+        },
+      ),
       const SizedBox(height: 24),
-      Text('Payroll tasks', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 12),
-      _task(context, Icons.checklist_outlined, 'Run monthly payroll',
-        'Follow the monthly workflow and see what still needs attention.',
-        () => onOpen('Monthly Payroll Guide')),
-      _task(context, Icons.search, 'Check an employee’s payroll rules',
-        'See the overtime and recurring allowance settings for a selected month.',
-        () => onOpen('Check Payroll Rules')),
-      _task(context, Icons.more_time_outlined, 'Change overtime rates',
-        'Set a future company rate or make an exception for one employee.',
-        () => onOpen('Overtime Rules')),
-      _task(context, Icons.account_balance_wallet_outlined, 'Change recurring allowances',
-        'Schedule attendance, service, diligence, or meal allowances for the company or an employee.',
-        () => onOpen('Recurring Allowances')),
-      _task(context, Icons.playlist_add_outlined, 'Schedule a one-off payroll item',
-        'Add a bonus, commission, or advance deduction to one payroll month.',
-        () => onOpen('One-off Payroll Items')),
-      _task(context, Icons.edit_outlined, 'Correct a payroll payment',
-        'Open the payroll editor to find the employee and month, then review or correct the payment.',
-        () => Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => const AdminDashboard(openPayrollEditor: true),
-        ))),
-      _task(context, Icons.tune_outlined, 'Manage payroll rules',
-        'Schedule approval rules, overtime cutoffs, and short-hours waivers.',
-        () => onOpen('Payroll Configuration')),
-      _task(context, Icons.verified_outlined, 'Review payroll before release',
-        'Approve draft payroll or reopen an approved draft with a reason.',
-        () => onOpen('Payroll Review')),
-      _task(context, Icons.schedule_send_outlined, 'Schedule payslip release',
-        'See what is ready, resolve review holds, and choose a release time.',
-        () => onOpen('Payslip Release')),
-      const SizedBox(height: 20),
-      Text('People and access', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 12),
-      _task(context, Icons.admin_panel_settings_outlined, 'Hand over owner access',
-        'Invite the client as Super Admin, confirm their login, and retire the outgoing account.',
-        () => onOpen('Owner Access')),
-      _task(context, Icons.manage_accounts_outlined, 'Manage administrators',
-        'Create accounts, reset access, and control what each administrator can do.',
-        () => onOpen('Admin User Management')),
-      _task(context, Icons.business_outlined, 'Manage branches',
-        'Update branch details, create branch logins, and set branch permissions.',
-        () => onOpen('Branch Management')),
-      const SizedBox(height: 12),
-      Align(alignment: Alignment.centerLeft, child: OutlinedButton(
-        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AdminDashboard())),
-        child: const Text('Open payroll operations'),
-      )),
+      _heading('Common payroll tasks'),
+      _tiles([
+        _task(Icons.fact_check_outlined, 'Review attendance', 'Check submitted records.', 'Attendance Review'),
+        _task(Icons.search, 'Check an employee’s rules', 'See the rates and allowances in use.', 'Check Payroll Rules'),
+        _task(Icons.more_time_outlined, 'Change overtime rates', 'Set a company rate or an employee exception.', 'Overtime Rules'),
+        _task(Icons.account_balance_wallet_outlined, 'Change allowances', 'Schedule recurring allowance amounts.', 'Recurring Allowances'),
+        _task(Icons.playlist_add_outlined, 'Add a one-off payment', 'Enter a bonus, commission, or deduction.', 'One-off Payroll Items'),
+        _task(Icons.edit_outlined, 'Correct a payroll payment', 'Find an employee and edit the payment.', 'Correct payroll'),
+      ], minimumWidth: 285),
+      const SizedBox(height: 24),
+      _heading('People and access'),
+      _tiles([
+        _task(Icons.business_outlined, 'Manage branches', 'Update branch accounts and permissions.', 'Branch Management'),
+        _task(Icons.manage_accounts_outlined, 'Manage administrators', 'Create accounts or adjust permissions.', 'Admin User Management'),
+        _task(Icons.admin_panel_settings_outlined, 'Hand over owner access', 'Invite the client as a Super Admin.', 'Owner Access'),
+      ], minimumWidth: 285),
     ],
   );
-
-  Widget _task(BuildContext context, IconData icon, String title, String description, VoidCallback action) =>
-    Card(child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-      leading: Icon(icon, color: _navy),
-      title: Text(title, style: Theme.of(context).textTheme.titleMedium),
-      subtitle: Text(description),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: action,
-    ));
 }
 
 class _HealthPage extends StatefulWidget {
@@ -1987,7 +2276,7 @@ class _HealthPageState extends State<_HealthPage> {
             future: status,
             builder: (context, snapshot) => Card(
               child: ListTile(
-                leading: const Icon(Icons.storage),
+                leading: const _AdminIcon(Icons.storage_outlined),
                 title: const Text('Database connection'),
                 subtitle: Text(snapshot.hasError
                     ? '${snapshot.error}'
@@ -2024,15 +2313,17 @@ class _ProfilePage extends StatelessWidget {
   Widget build(BuildContext context) => ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          ListTile(
-            title: Text(AppService.instance.currentUser?.displayName ?? ''),
+          Card(child: ListTile(
+            leading: const _AdminIcon(Icons.person_outline),
+            title: Text(AppService.instance.currentUser?.displayName ?? 'Account'),
             subtitle: Text(AppService.instance.currentUser?.username ?? ''),
-          ),
-          ListTile(
-            leading: const Icon(Icons.password),
+          )),
+          Card(child: ListTile(
+            leading: const _AdminIcon(Icons.password),
             title: const Text('Change password'),
+            trailing: const Icon(Icons.chevron_right),
             onTap: () => _changePassword(context),
-          ),
+          )),
         ],
       );
 }
