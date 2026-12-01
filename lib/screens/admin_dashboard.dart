@@ -1072,8 +1072,7 @@ class _AdminDashboardState extends State<AdminDashboard>
           : [
               item('Overview', Icons.grid_view_rounded, 0),
               item('Employees', Icons.groups_rounded, 1),
-              if (service.currentUser?.staffScope == null &&
-                  service.currentUser?.isReviewer != true) ...[
+              if (service.currentUser?.isSuperAdmin == true) ...[
                 PremiumPortalSidebarItem(
                   label: 'Branch Management',
                   icon: Icons.business_outlined,
