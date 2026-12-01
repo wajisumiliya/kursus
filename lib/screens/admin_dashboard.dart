@@ -2530,9 +2530,8 @@ class _AdminDashboardState extends State<AdminDashboard>
                 onTap: () => _openDashboardReport(report));
           }),
           workforceHeader:
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 6, children: [
             _dashboardFlagsAndClock(),
-            const SizedBox(height: 8),
             _dashboardWorkforceFlashCards(
                 local: activeLocalEmployees,
                 temp: activeTempEmployees,
@@ -2710,7 +2709,7 @@ class _AdminDashboardState extends State<AdminDashboard>
 
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.all(compact ? 16 : 18),
+      padding: EdgeInsets.all(compact ? 10 : 12),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: .92),
         borderRadius: BorderRadius.circular(16),
@@ -2747,13 +2746,13 @@ class _AdminDashboardState extends State<AdminDashboard>
             children: [
               Wrap(
                 spacing: 12,
-                runSpacing: 10,
+                runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 11,
-                      vertical: 7,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFF73D6AE).withValues(alpha: .12),
@@ -2789,23 +2788,18 @@ class _AdminDashboardState extends State<AdminDashboard>
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 6),
               Text(
                 'Payroll command centre',
                 style: TextStyle(
                   color: const Color(0xFF20242D),
-                  fontSize: compact ? 27 : 34,
+                  fontSize: compact ? 19 : 22,
                   height: 1.05,
                   fontWeight: FontWeight.w900,
                   letterSpacing: -1.1,
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Your workforce, payroll and operations — unified in real time.',
-                style: TextStyle(color: Colors.black54, height: 1.4),
-              ),
-              const SizedBox(height: 16),
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
@@ -2833,7 +2827,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               _dashboardBranchCards(
                 value: selectedDashboardBranchId,
                 branches: sortedBranches,
@@ -2841,7 +2835,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                   () => selectedDashboardBranchId = branchId,
                 ),
               ),
-              SizedBox(height: compact ? 16 : 20),
+              SizedBox(height: compact ? 8 : 10),
               LayoutBuilder(builder: (context, constraints) {
                 final columns = constraints.maxWidth >= 1050
                     ? 4
@@ -3175,7 +3169,7 @@ class _AdminDashboardState extends State<AdminDashboard>
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
           child: Ink(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
@@ -3184,8 +3178,8 @@ class _AdminDashboardState extends State<AdminDashboard>
             child: Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: .12),
                     borderRadius: BorderRadius.circular(11),
@@ -3194,7 +3188,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                       ? EdgeInsets.zero
                       : const EdgeInsets.all(3),
                   child: assetName == null
-                      ? Icon(icon, color: accent, size: 23)
+                      ? Icon(icon, color: accent, size: 19)
                       : Image.asset(
                           assetName,
                           fit: assetName == 'assets/dashboard_epf_kwsp.png'
@@ -3208,7 +3202,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                               Icon(icon, color: accent, size: 21),
                         ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 7),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -3230,7 +3224,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Color(0xFF20242D),
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: FontWeight.w900,
                           ),
                         )
@@ -3245,7 +3239,7 @@ class _AdminDashboardState extends State<AdminDashboard>
                             ),
                             Container(
                               width: 1,
-                              height: 27,
+                              height: 23,
                               margin: const EdgeInsets.symmetric(horizontal: 8),
                               color: accent.withValues(alpha: .20),
                             ),
@@ -3300,7 +3294,7 @@ class _AdminDashboardState extends State<AdminDashboard>
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             color: Color(0xFF20242D),
-            fontSize: 14,
+            fontSize: 13,
             fontWeight: FontWeight.w900,
           ),
         ),
