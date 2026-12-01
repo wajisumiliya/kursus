@@ -1,0 +1,39 @@
+name: Flutter verification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Flutter SDK
+        id: sdk
+        run: |
+          sdk_version="$(cat .flutter-version)"
+          git clone --depth 1 --branch "$sdk_version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          flutter config --no-analytics --enable-web
+          flutter pub get --enforce-lockfile
+      - name: Analyze Flutter code
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+      - name: Run Flutter tests
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+        run: flutter test --no-pub
+      - name: Build the release website
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+        env:
+          API_BASE_URL: https://payroll-api.example.test
+        run: npm run build
