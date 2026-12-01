@@ -19,7 +19,7 @@
     // Upgrade old portal bookmarks when the host serves the app for them.
     const appBase = new URL(document.baseURI);
     const legacyRoute = location.pathname.slice(appBase.pathname.length - 1)
-      .replace(/\/$/, '');
+      .replace(/(?:\/index\.html|\.html|\/)$/, '');
     if (location.pathname.startsWith(appBase.pathname) &&
         ['/superadmin', '/admin', '/branch', '/employee'].includes(legacyRoute)) {
       appBase.search = location.search;

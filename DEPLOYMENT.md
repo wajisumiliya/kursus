@@ -25,7 +25,7 @@ In Render, connect the NEW COMPANY GitHub repository. Apply the checked-in Bluep
 | Routing | API endpoints | Rewrite `/*` to `/index.html` |
 | Static cache header | — | `Cache-Control: no-cache, must-revalidate` on `/*` |
 
-Portal URLs use fragments, such as `/#/admin` and `/#/superadmin`, so a browser refresh requests the static site root. For older bookmarks such as `/admin`, keep the static site's rewrite from `/*` to `/index.html`. The Blueprint already includes this rule. Add it under **Redirects/Rewrites** if the static site was configured manually.
+Portal URLs use fragments, such as `/#/admin` and `/#/superadmin`, so a browser refresh requests the static site root. The build publishes compatibility entry points for old bookmarks such as `/admin`. Those entry points load the app and update the address to the corresponding fragment URL. The Blueprint also includes a rewrite from `/*` to `/index.html` for static sites that use it.
 
 Use these environment variables. Configure actual Render or custom-domain HTTPS origins without a path.
 

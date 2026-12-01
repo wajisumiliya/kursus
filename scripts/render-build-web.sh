@@ -32,3 +32,11 @@ flutter build web --release --no-pub --no-web-resources-cdn --pwa-strategy none 
   --dart-define="API_BASE_URL=${API_BASE_URL}"
 test -s build/web/main.dart.js
 cp scripts/retire-flutter-worker.js build/web/flutter_service_worker.js
+
+# Serve old portal bookmarks even on static sites created without the Blueprint.
+# The app entry point normalizes these URLs to the refresh-safe fragment routes.
+for portal in admin superadmin branch employee; do
+  mkdir -p "build/web/$portal"
+  cp build/web/index.html "build/web/$portal/index.html"
+  cp build/web/index.html "build/web/$portal.html"
+done
