@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'firebase_options.dart';
 import 'neon_preview.dart';
@@ -16,7 +15,7 @@ import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  usePathUrlStrategy();
+  // Keep portal routes in the URL fragment so browser refreshes load index.html.
   // Independent Neon preview: never initialize the legacy Supabase client.
   if (const bool.fromEnvironment('NEON_PREVIEW', defaultValue: false)) {
     runApp(const NeonPreviewApp());
