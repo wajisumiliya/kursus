@@ -1484,7 +1484,8 @@ class _ReferencePayrollDashboard extends StatelessWidget {
                     children: [
                       _header(context),
                       const SizedBox(height: 12),
-                      if (view.reports != null) ...[view.reports!, const SizedBox(height: 12)],
+                      view.breakdown,
+                      const SizedBox(height: 12),
                       _topAnalytics(context, metrics),
                       const SizedBox(height: 12),
                       _middleAnalytics(context, metrics),
@@ -2305,7 +2306,6 @@ class _ReferencePayrollDashboard extends StatelessWidget {
 
   Widget _detailsAndTools() =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        ExpansionTile(title: const Text('Detailed payroll breakdown'), children: [view.breakdown]),
         const ListTile(title: Text('More management tools')),
         view.tools,
       ]);
