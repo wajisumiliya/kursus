@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../widgets/admin_feature_icon.dart';
-
 class PayrollRunGuide extends StatefulWidget {
   const PayrollRunGuide({
     super.key,
@@ -45,7 +43,7 @@ class _PayrollRunGuideState extends State<PayrollRunGuide> {
   Widget _step(String heading, String description, String task, IconData icon) =>
       Card(
         child: ListTile(
-          leading: AdminFeatureIcon(icon, tone: AdminIconTone.teal),
+          leading: Icon(icon),
           title: Text(heading, style: Theme.of(context).textTheme.titleMedium),
           subtitle: Text(description),
           trailing: const Icon(Icons.chevron_right),
@@ -98,12 +96,12 @@ class _PayrollRunGuideState extends State<PayrollRunGuide> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(
           onPressed: _pickMonth,
-          icon: const AdminFeatureIcon(Icons.calendar_month, size: 22),
+          icon: const Icon(Icons.calendar_month, size: 22),
           label: Text(DateFormat('MMMM yyyy').format(_month)),
         ),
         OutlinedButton.icon(
           onPressed: () => setState(() => _readiness = _load()),
-          icon: const AdminFeatureIcon(Icons.refresh, size: 22),
+          icon: const Icon(Icons.refresh, size: 22),
           label: const Text('Refresh status'),
         ),
       ]),
